@@ -229,6 +229,12 @@ mod tests {
             ("resume", "Mon Résumé.pdf", "Résumé"),
             ("résumé", "RÉSUMÉ resume", "RÉSUMÉ"),
             ("cafe", "cafe\u{301}s", "cafe\u{301}"),
+            // Vietnamese: letters with two marks, and capitals.
+            ("hop dong", "Hợp đồng thuê xe.docx", "Hợp|đồng"),
+            ("hop dong", "HỢP ĐỒNG 2026.docx", "HỢP|ĐỒNG"),
+            ("de nghi", "Đề nghị.docx", "Đề|nghị"),
+            ("đề nghị", "ĐỀ NGHỊ.docx", "ĐỀ|NGHỊ"),
+            ("đề nghị", "De nghi.docx", ""),
             // Full-width letters, emoji and right-to-left names.
             ("ｒｅｐ", "２０２６ＲＥＰ.txt", "ＲＥＰ"),
             ("x.png", "4_🌷_x.png", "x.png"),

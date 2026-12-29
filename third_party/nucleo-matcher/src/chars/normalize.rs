@@ -495,6 +495,26 @@ const DATA3_END: u32 = DATA3[DATA3.len() - 1].0 as u32 + 1;
 const LEN3: usize = (DATA3_END - DATA3_START) as usize;
 static TABLE3: [char; LEN3] = generate_table(&DATA3);
 
+/// The Vietnamese letters the tables don't have: those with a tone mark, and capitals.
+fn vietnamese(c: char) -> Option<char> {
+    Some(match c {
+        'Đ' => 'D',
+        'Ă' | 'Ạ' | 'Ả' | 'Ấ' | 'Ầ' | 'Ẩ' | 'Ẫ' | 'Ậ' | 'Ắ' | 'Ằ' | 'Ẳ' | 'Ẵ' | 'Ặ' => 'A',
+        'Ẹ' | 'Ẻ' | 'Ẽ' | 'Ế' | 'Ề' | 'Ể' | 'Ễ' | 'Ệ' => 'E',
+        'Ĩ' | 'Ỉ' | 'Ị' => 'I',
+        'Ơ' | 'Ọ' | 'Ỏ' | 'Ố' | 'Ồ' | 'Ổ' | 'Ỗ' | 'Ộ' | 'Ớ' | 'Ờ' | 'Ở' | 'Ỡ' | 'Ợ' => 'O',
+        'Ũ' | 'Ư' | 'Ụ' | 'Ủ' | 'Ứ' | 'Ừ' | 'Ử' | 'Ữ' | 'Ự' => 'U',
+        'Ỳ' | 'Ỵ' | 'Ỷ' | 'Ỹ' => 'Y',
+        'ă' | 'ạ' | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => 'a',
+        'ẹ' | 'ẻ' | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => 'e',
+        'ĩ' | 'ỉ' | 'ị' => 'i',
+        'ơ' | 'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => 'o',
+        'ũ' | 'ư' | 'ụ' | 'ủ' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => 'u',
+        'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' => 'y',
+        _ => return None,
+    })
+}
+
 /// Normalizes a unicode character by converting latin characters
 /// which are variants of ASCII characters to their latin equivant.
 ///
@@ -506,6 +526,9 @@ static TABLE3: [char; LEN3] = generate_table(&DATA3);
 /// assert_eq!(normalize('ä'), 'a');
 /// ```
 pub fn normalize(c: char) -> char {
+    if let Some(plain) = vietnamese(c) {
+        return plain;
+    }
     let i = c as u32;
     if i < DATA1_START || i >= DATA3_END {
         return c;
