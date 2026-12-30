@@ -366,13 +366,18 @@ pub(crate) fn follow_window(shown: Shown, cx: &mut App) {
 }
 
 /// Says a tooltip beside the panel, which has no room for it. Gone with what is returned.
-pub(crate) struct Beside(());
+pub(crate) struct Beside(u32);
+thread_local! {
+    /// The words said last: older ones going away leave them.
+    static SAID: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 impl Beside {
     pub(crate) fn say(text: &str, window: &Window) -> Option<Self> {
         #[cfg(windows)]
         if theme::in_panel() && !crate::workspace::tooltips_hidden(window) {
             native::show_tip(crate::shell::window_ref(window)?, text, theme::is_dark());
-            return Some(Self(()));
+            SAID.set(SAID.get().wrapping_add(1));
+            return Some(Self(SAID.get()));
         }
         let _ = (text, window);
         None
@@ -381,7 +386,9 @@ impl Beside {
 impl Drop for Beside {
     fn drop(&mut self) {
         #[cfg(windows)]
-        native::hide_tip();
+        if SAID.get() == self.0 {
+            native::hide_tip();
+        }
     }
 }
 

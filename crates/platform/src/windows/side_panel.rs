@@ -24,7 +24,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::Controls::{
     SetWindowTheme, TOOLTIPS_CLASSW, TTF_ABSOLUTE, TTF_TRACK, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
     TTM_TRACKACTIVATE, TTM_TRACKPOSITION, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX,
-    TTTOOLINFOW,
+    TTTOOLINFOW, WM_MOUSELEAVE,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
@@ -33,13 +33,14 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetWindowLongPtrW, GetWindowRect,
-    HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
-    HTTOPRIGHT, HWND_BOTTOM, HWND_TOPMOST, RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_STYLE, WM_APP, WM_DISPLAYCHANGE,
-    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVING, WM_NCDESTROY, WM_NCHITTEST, WM_SIZING,
-    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
+    CreateWindowExW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT,
+    HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOPMOST, RegisterWindowMessageW, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_STYLE, WM_APP,
+    WM_DISPLAYCHANGE, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVING, WM_NCDESTROY, WM_NCHITTEST,
+    WM_SIZING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+    WS_POPUP,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
@@ -366,6 +367,11 @@ unsafe extern "system" fn proc(
             }
             LRESULT(0)
         }
+        // The pointer left the panel: nothing in it is pointed at.
+        WM_MOUSELEAVE => {
+            hide_tip();
+            next()
+        }
         WM_DISPLAYCHANGE => {
             let done = next();
             PUT.set(None);
@@ -434,6 +440,16 @@ fn edge(x: i32, (left, right): (i32, i32), (whole, work): (RECT, RECT), near: i3
 /// Says `text` beside the panel at the pointer's height: a column of icons has no room for it.
 pub fn show_tip(window: WindowRef, text: &str, dark: bool) {
     let h = hwnd(window);
+    let mut p = POINT::default();
+    let seen = rects(h).1;
+    // SAFETY: `p` is a local.
+    let over = unsafe { GetCursorPos(&raw mut p) }.is_ok()
+        && (seen.left..seen.right).contains(&p.x)
+        && (seen.top..seen.bottom).contains(&p.y);
+    // It left while the words were on their way.
+    if !over {
+        return;
+    }
     let mut words = arke_core::wide(text);
     let mut tool = TTTOOLINFOW {
         cbSize: u32::try_from(size_of::<TTTOOLINFOW>()).unwrap_or_default(),
@@ -480,9 +496,6 @@ pub fn show_tip(window: WindowRef, text: &str, dark: bool) {
         };
         let _ = SetWindowTheme(tip, theme, PCWSTR::null());
         SendMessageW(tip, TTM_UPDATETIPTEXTW, None, Some(info));
-        let mut p = POINT::default();
-        let _ = GetCursorPos(&raw mut p);
-        let seen = rects(h).1;
         let (whole, _) = screen_at(p.x, p.y);
         // To the side with more room, clear of the panel.
         let right = whole.right - seen.right >= seen.left - whole.left;
@@ -504,9 +517,20 @@ pub fn show_tip(window: WindowRef, text: &str, dark: bool) {
 /// Takes the words beside the panel away.
 pub fn hide_tip() {
     let Some(tip) = TIP.get() else { return };
-    // SAFETY: the control made in `show_tip`, on this thread; gone, the call fails harmlessly.
+    let tip = HWND(tip as *mut c_void);
+    // SAFETY: the control made in `show_tip`, on this thread; gone, the calls fail harmlessly.
+    // `tool` is a local that outlives the call.
     unsafe {
-        let _ = ShowWindow(HWND(tip as *mut c_void), SW_HIDE);
+        let mut tool = TTTOOLINFOW {
+            cbSize: u32::try_from(size_of::<TTTOOLINFOW>()).unwrap_or_default(),
+            hwnd: GetWindow(tip, GW_OWNER).unwrap_or_default(),
+            uId: 1,
+            ..Default::default()
+        };
+        // Only hidden, it still counts as shown and comes back by itself.
+        let info = LPARAM(&raw mut tool as isize);
+        SendMessageW(tip, TTM_TRACKACTIVATE, Some(WPARAM(0)), Some(info));
+        let _ = ShowWindow(tip, SW_HIDE);
     }
 }
 

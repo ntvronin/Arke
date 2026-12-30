@@ -1162,6 +1162,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "drawn by every window; a change redraws them all (WINDOW_REFRESHES)",
     ),
     (
+        "side_panel.rs SAID",
+        "which words were said beside the panel last, by Windows' own tooltip; never drawn",
+    ),
+    (
         "system_look.rs ON",
         "whether the system's icons are drawn; a change redraws every window (WINDOW_REFRESHES)",
     ),

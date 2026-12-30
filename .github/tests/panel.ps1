@@ -107,6 +107,12 @@ $tip = Wins | Where-Object { $_.Class -match 'tooltip' }; if ($tip) { Say $tip }
 Check 'pointed at, an icon says its name beside the panel' ($tip -and $tip.Seen.Rr -le $i.Seen.L)
 Glide 500 500; Start-Sleep 1
 Check 'and is quiet again' (-not (Wins | Where-Object { $_.Class -match 'tooltip' }))
+$stuck = 0
+1..6 | ForEach-Object {
+  Glide ($i.Seen.L + 26) ($i.Seen.T + 60 + 34 * $_); Start-Sleep -Milliseconds (300 + 200 * $_); Glide 500 500; Start-Sleep 1
+  if (Wins | Where-Object { $_.Class -match 'tooltip' }) { $stuck++ }
+}
+Check "every time it leaves ($stuck stuck)" ($stuck -eq 0)
 
 # It comes back where it was, and leaves the edge as it goes.
 Start-Process $Arke -ArgumentList '--quit' -Wait; Start-Sleep 4

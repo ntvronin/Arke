@@ -780,6 +780,8 @@ fn sections_hide_from_their_heading_and_come_back(cx: &mut TestAppContext) {
             "-".to_owned(),
             t!("sidebar.follow_folder").into_owned(),
             "-".to_owned(),
+            t!("panel.out").into_owned(),
+            "-".to_owned(),
             t!("layout.edit_menu").into_owned(),
         ])
     );
