@@ -123,11 +123,17 @@ $n = @(Wins).Count
 Glide ($i.Seen.L + 26) ($i.Seen.T + 430); [U]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [U]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep 2; Shot '6-menu'; Wins | ForEach-Object { Say $_ }
 Check 'a right click opens the menu outside the column' (@(Wins | Where-Object { ($_.Seen.Rr - $_.Seen.L) -gt 120 -and $_.Seen.Rr -gt 700 -and $_.H -ne (Main).H }).Count -gt 0)
+$menu = Wins | Where-Object { $_.Class -match 'Popup' } | Select-Object -First 1
+if ($menu) { Click ($menu.Seen.L + 90) ($menu.Seen.T + 24); Start-Sleep 1 }
+$i = Panel; Say $i; Shot '6-to-left'
+Check 'its first row takes the panel to the left' ($i.Seen.L -eq 0 -and $i.Seen.Rr -eq 52 -and (Work).X -eq 52 -and (Work).Right -eq $before.Right)
+Glide 26 7; [U]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [U]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Shot '6-grip'
+Check 'the grip has the same menu' (@(Wins | Where-Object { $_.Class -match 'Popup' }).Count -gt 0)
 [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
 
 # It comes back where it was, and leaves the edge as it goes.
 Start-Process $Arke -ArgumentList '--quit' -Wait; Start-Sleep 4
-Check 'gone, the edge is free' ((Work).Right -eq $before.Right)
+Check 'gone, the edge is free' ((Work).Right -eq $before.Right -and (Work).X -eq $before.X)
 Start-Process $Arke; Start-Sleep 9; $z = Panel; if ($z) { Say $z }
 Check 'started again it is where it was' ($z -and $z.Seen.L -eq $i.Seen.L -and $z.Seen.Rr -eq $i.Seen.Rr)
 Shot '7-again'

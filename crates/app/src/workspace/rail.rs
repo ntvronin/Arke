@@ -949,7 +949,12 @@ impl Sidebar {
 
     /// The column itself: its size, and what the pointer does anywhere on it.
     fn rail_column(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let menu = Self::peek_menu(SettingsStore::global(cx).read(cx).settings.sidebar_peek);
+        // The panel's column opens over nothing: its menu is where the panel goes.
+        let menu = if theme::in_panel() {
+            Workspace::panel_rows(cx)
+        } else {
+            Self::peek_menu(SettingsStore::global(cx).read(cx).settings.sidebar_peek)
+        };
         div()
             .id("sidebar-rail")
             .debug_selector(|| "sidebar-rail".to_owned())
