@@ -188,7 +188,6 @@ impl Workspace {
             .text_size(theme::fs_14())
             .child(self.held_buttons.watch())
             .child(self.touch_hold.watch())
-            .children(super::grain::frame_layer())
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::sidebar_toggle_row))
             .on_action(cx.listener(Self::sidebar_extend_up))
