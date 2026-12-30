@@ -36,6 +36,58 @@ static OWN_TOO: AtomicBool = AtomicBool::new(false);
 pub(crate) struct SidePanel {
     ws: Entity<Workspace>,
     _events: Subscription,
+    /// The mean color of the desktop picture behind it.
+    behind: Option<[f32; 3]>,
+}
+
+/// Whether `window` is the panel's.
+pub(crate) fn is(window: &Window) -> bool {
+    window.window_handle().downcast::<SidePanel>().is_some()
+}
+/// What Windows draws behind the panel: the desktop blurred.
+pub(crate) fn background() -> gpui::WindowBackgroundAppearance {
+    if theme::mica() {
+        gpui::WindowBackgroundAppearance::Blurred
+    } else {
+        gpui::WindowBackgroundAppearance::Opaque
+    }
+}
+
+/// The panel's glass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Glass {
+    fill: gpui::Rgba,
+    /// Its words are those of the dark theme: light.
+    dark: bool,
+}
+/// The glass that lets `clear` percent of `behind` through, in the theme chosen (`dark`). Words
+/// that would be hard to read over the two together are in the colors of the other theme.
+fn glass(dark: bool, clear: u8, behind: Option<[f32; 3]>) -> Glass {
+    let part = if dark { 0.125 } else { 0.965 };
+    let a = 1. - f32::from(clear.min(100)) / 100.;
+    let fill = gpui::Rgba {
+        r: part,
+        g: part,
+        b: part,
+        a,
+    };
+    let light = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let words = behind.map_or(dark, |b| {
+        let seen = b.map(|c| light(c.mul_add(1. - a, part * a)));
+        let seen = 0.2126 * seen[0] + 0.7152 * seen[1] + 0.0722 * seen[2] + 0.05;
+        // As WCAG counts it: near-white and near-black words.
+        let (white, black) = (0.95 / seen, seen / 0.06);
+        let own = if dark { white } else { black };
+        // The theme's own as long as they are read well.
+        if own >= 6. { dark } else { white > black }
+    });
+    Glass { fill, dark: words }
 }
 
 /// What the panel drew of the window used last, to draw again when that changed.
@@ -114,7 +166,7 @@ pub(crate) fn follow(cx: &mut App, services: &Services) {
     });
 }
 #[derive(Clone, Copy, PartialEq)]
-struct Look(bool, PanelAt, bool, f32, u32);
+struct Look(bool, PanelAt, bool, f32, u32, u8);
 impl Look {
     fn of(s: &Settings) -> Self {
         Self(
@@ -123,6 +175,7 @@ impl Look {
             s.side_panel_icons,
             s.side_panel_width,
             s.ui_scale,
+            s.side_panel_clear,
         )
     }
 }
@@ -156,11 +209,7 @@ fn open(cx: &mut App, services: &Services) {
         show: false,
         is_minimizable: false,
         window_min_size: Some(least()),
-        window_background: if theme::mica() {
-            gpui::WindowBackgroundAppearance::MicaBackdrop
-        } else {
-            gpui::WindowBackgroundAppearance::Opaque
-        },
+        window_background: background(),
         ..Default::default()
     };
     let services = services.clone();
@@ -171,6 +220,7 @@ fn open(cx: &mut App, services: &Services) {
         });
         cx.new(|cx| SidePanel {
             _events: cx.observe(&ws, |_, _, cx| cx.notify()),
+            behind: None,
             ws,
         })
     });
@@ -239,6 +289,7 @@ fn start(cx: &mut App) {
             put();
         })
         .detach();
+    place(cx);
 }
 #[cfg(not(windows))]
 fn start(_: &mut App) {}
@@ -261,9 +312,41 @@ fn placing(cx: &App, window: crate::shell::WindowRef) -> impl Fn() + 'static {
 fn place(cx: &mut App) {
     let Some(window) = handle(cx) else { return };
     let put = placing(cx, window);
-    cx.foreground_executor()
-        .spawn(async move { put() })
-        .detach();
+    cx.spawn(async move |cx| {
+        put();
+        cx.update(|cx| {
+            // What is past the edge may be another width now.
+            if let Some(open) = self::window(cx) {
+                let _ = open.update(cx, |_, window, _| window.refresh());
+            }
+            look_behind(cx);
+        });
+    })
+    .detach();
+}
+/// Finds out how bright the desktop is behind the panel.
+#[cfg(windows)]
+fn look_behind(cx: &mut App) {
+    let Some(at) = handle(cx).map(native::seen) else {
+        return;
+    };
+    let read = cx
+        .background_executor()
+        .spawn(async move { native::behind(at) });
+    cx.spawn(async move |cx| {
+        let behind = read.await;
+        cx.update(|cx| {
+            if let Some(open) = window(cx) {
+                let _ = open.update(cx, |panel, window, _| {
+                    if panel.behind != behind {
+                        panel.behind = behind;
+                        window.refresh();
+                    }
+                });
+            }
+        });
+    })
+    .detach();
 }
 #[cfg(not(windows))]
 fn place(_: &mut App) {}
@@ -306,6 +389,10 @@ fn happened(event: native::Event, cx: &mut App) {
             });
         }
         native::Event::Rearranged => {}
+        native::Event::Picture => {
+            look_behind(cx);
+            return;
+        }
     }
     // Also when nothing changed: let go near its edge it goes back there.
     place(cx);
@@ -375,9 +462,7 @@ impl Beside {
     pub(crate) fn say(text: &str, window: &Window) -> Option<Self> {
         #[cfg(windows)]
         // Asked of the window: the words come on a timer, after another window may have drawn.
-        if window.window_handle().downcast::<SidePanel>().is_some()
-            && !crate::workspace::tooltips_hidden(window)
-        {
+        if is(window) && !crate::workspace::tooltips_hidden(window) {
             native::show_tip(crate::shell::window_ref(window)?, text, theme::is_dark());
             SAID.set(SAID.get().wrapping_add(1));
             return Some(Self(SAID.get()));
@@ -395,19 +480,58 @@ impl Drop for Beside {
     }
 }
 
+/// How much of the window lies past the left and the right edge of the screens.
+#[cfg(windows)]
+fn past(window: &Window) -> (gpui::Pixels, gpui::Pixels) {
+    let (left, right) = native::past();
+    let px = |v: i32| px(v as f32 / window.scale_factor());
+    (px(left), px(right))
+}
+#[cfg(not(windows))]
+fn past(_: &Window) -> (gpui::Pixels, gpui::Pixels) {
+    (px(0.), px(0.))
+}
+
+impl SidePanel {
+    fn glass(&self, cx: &App) -> Option<Glass> {
+        let s = settings(cx).filter(|_| theme::mica())?;
+        // Over other windows it keeps the body it needs for any of them.
+        let clear = if s.side_panel_at == PanelAt::Free {
+            s.side_panel_clear.min(Settings::default().side_panel_clear)
+        } else {
+            s.side_panel_clear
+        };
+        Some(glass(theme::chosen_dark(), clear, self.behind))
+    }
+}
+
 impl Render for SidePanel {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        theme::set_panel(Some(window.viewport_size().width));
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        fn here(window: &Window) {
+            let (left, right) = past(window);
+            theme::set_panel(Some(window.viewport_size().width - left - right));
+        }
+        here(window);
+        let glass = self.glass(cx);
+        theme::set_over(glass.map(|g| g.dark));
+        let (left, right) = past(window);
+        let rim = gpui::Rgba {
+            r: 1.,
+            g: 1.,
+            b: 1.,
+            a: if theme::chosen_dark() { 0.16 } else { 0.55 },
+        };
         div()
             .size_full()
+            .relative()
+            .pl(left)
+            .pr(right)
+            .bg(glass.map_or_else(theme::frame, |g| g.fill))
             // Before anything handles the event: the sidebar's width is this window's there too.
             .child(
                 gpui::canvas(
                     |_, _, _| {},
                     |_, (), window, _| {
-                        let here = |window: &Window| {
-                            theme::set_panel(Some(window.viewport_size().width));
-                        };
                         window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, window, _| {
                             if phase == gpui::DispatchPhase::Capture {
                                 here(window);
@@ -424,5 +548,42 @@ impl Render for SidePanel {
                 .size_0(),
             )
             .child(self.ws.clone())
+            // The rim, as light falls on glass.
+            .children(glass.filter(|g| g.fill.a < 1.).map(|_| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(rim)
+            }))
+            // Drawn last: the colors are the windows' again.
+            .child(
+                gpui::canvas(|_, _, _| {}, |_, (), _, _| theme::set_over(None))
+                    .absolute()
+                    .size_0(),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Words turn light only where dark ones would be lost, and the other way round.
+    #[test]
+    fn words_follow_what_is_behind() {
+        let words = |dark, clear, c: f32| glass(dark, clear, Some([c; 3])).dark;
+        // With the body it has by default, dark words are read over anything.
+        assert!(!words(false, 38, 0.0));
+        assert!(!words(false, 38, 1.0));
+        // Nearly clear, they depend on the picture.
+        assert!(words(false, 90, 0.1));
+        assert!(!words(false, 90, 0.8));
+        assert!(words(true, 90, 0.1));
+        assert!(!words(true, 90, 0.9));
+        // Not known yet: the theme's.
+        assert!(!glass(false, 90, None).dark);
+        assert_eq!(glass(true, 0, None).fill.a, 1.);
     }
 }

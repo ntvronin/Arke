@@ -1176,6 +1176,8 @@ pub(crate) struct Settings {
     pub(crate) side_panel_width: f32,
     /// Where it was last, in screen pixels: left, top, right, bottom. It says which screen, too.
     pub(crate) side_panel_place: Option<[i32; 4]>,
+    /// How much of the desktop shows through it, in percent.
+    pub(crate) side_panel_clear: u8,
     /// The collapsed sidebar opens over the content while the pointer rests on it (#122).
     pub(crate) sidebar_peek: bool,
     /// ... but only while it rests at the window's left edge, beside the icons (#1154).
@@ -1571,6 +1573,7 @@ impl Default for Settings {
             side_panel_icons: true,
             side_panel_width: 0.,
             side_panel_place: None,
+            side_panel_clear: 38,
             sidebar_peek: false,
             sidebar_peek_edge: false,
             sidebar_follow: false,

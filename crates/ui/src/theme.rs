@@ -431,6 +431,18 @@ thread_local! {
 /// The window being drawn is the sidebar's own, this wide, or (`None`) any other.
 pub fn set_panel(width: Option<Pixels>) {
     PANEL.set(width);
+    if width.is_none() {
+        OVER.set(None);
+    }
+}
+thread_local! {
+    /// While the sidebar's own window is drawn: whether its words are light, by what is behind it.
+    static OVER: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+/// What is drawn from here on (`None`: no longer) lies on glass that needs the colors of the dark
+/// theme, or of the light one, whichever theme is showing.
+pub fn set_over(dark: Option<bool>) {
+    OVER.set(dark);
 }
 /// Whether the window being drawn is the sidebar's own.
 pub fn in_panel() -> bool {
@@ -1544,8 +1556,12 @@ pub fn set_dark(dark: bool) {
     }
 }
 
-/// Whether the dark theme is showing.
+/// Whether the dark theme is showing, or its colors are needed where is being drawn ([`set_over`]).
 pub fn is_dark() -> bool {
+    OVER.get().unwrap_or_else(chosen_dark)
+}
+/// Whether the dark theme is the one of the windows.
+pub fn chosen_dark() -> bool {
     IS_DARK.load(Ordering::Relaxed)
 }
 

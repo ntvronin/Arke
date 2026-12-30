@@ -10,6 +10,7 @@
 //! sidebar does (#539, #584).
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use gpui::{AnyElement, Context};
 
@@ -168,6 +169,22 @@ pub(super) fn sidebar_peek(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyE
             p.s.peek_at(),
             crate::settings::Settings::set_peek_at,
             p.ui,
+        ),
+    )
+}
+
+/// How much of the desktop shows through the sidebar's own window (`side_panel.rs`).
+pub(super) fn side_panel_clear(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Sidebar,
+        t!("settings.side_panel_clear"),
+        None,
+        super::appearance::percent_slider(
+            "side-panel-clear",
+            t!("settings.side_panel_clear"),
+            p.s.side_panel_clear,
+            Rc::clone(&p.panel.slider_drag),
+            |st, value| st.side_panel_clear = value,
         ),
     )
 }

@@ -3281,6 +3281,24 @@ settings.sidebar_peek_edge:
   uk: Лише біля лівого краю вікна
   sk: Len pri ľavom okraji okna
   cs: Jen u levého okraje okna
+settings.side_panel_clear:
+  en: "See-through sidebar window"
+  zh-TW: "See-through sidebar window"
+  zh-CN: "See-through sidebar window"
+  de: "See-through sidebar window"
+  es: "See-through sidebar window"
+  pt-BR: "See-through sidebar window"
+  ja: "See-through sidebar window"
+  ru: "See-through sidebar window"
+  fr: "See-through sidebar window"
+  ko: "See-through sidebar window"
+  th: "See-through sidebar window"
+  vi: "Độ trong của bảng riêng"
+  it: "See-through sidebar window"
+  pl: "See-through sidebar window"
+  uk: "See-through sidebar window"
+  sk: "See-through sidebar window"
+  cs: "See-through sidebar window"
 settings.sidebar_follow:
   en: Open This PC to the current folder
   zh-TW: 此電腦跟著目前資料夾展開

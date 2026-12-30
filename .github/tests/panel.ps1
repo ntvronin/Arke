@@ -47,7 +47,12 @@ function Down { [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Mill
 function Up { [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 900 }
 function Click($x, $y) { Glide $x $y; Start-Sleep -Milliseconds 150; Down; Up }
 function Wins { $s = New-Object 'Collections.Generic.HashSet[uint32]'; Get-Process arke -ErrorAction SilentlyContinue | ForEach-Object { [void]$s.Add([uint32]$_.Id) }; [U]::Of($s) }
-function Panel { Wins | Where-Object { $_.Tool -and $_.Title -eq 'Arke' } | Select-Object -First 1 }
+# What is seen of it: at an edge a part of the window is past the screen.
+function Panel {
+  $w = Wins | Where-Object { $_.Tool -and $_.Title -eq 'Arke' } | Select-Object -First 1
+  if ($w) { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $r = $w.Seen; $r.L = [Math]::Max($r.L, 0); $r.Rr = [Math]::Min($r.Rr, $b.Width); $w.Seen = $r }
+  $w
+}
 function Main { Wins | Where-Object { -not $_.Tool -and $_.Class -notmatch 'tooltip' -and $_.Title } | Select-Object -First 1 }
 function Say($w) { "$($w.Title) [$($w.Class)] $($w.Seen.L),$($w.Seen.T) - $($w.Seen.Rr),$($w.Seen.B) tool=$($w.Tool) top=$($w.Top)" }
 function Api($json) { $json | & $Arke --api - | Out-String | ConvertFrom-Json }
@@ -61,6 +66,18 @@ $dir = "$env:APPDATA\Arke"; New-Item -ItemType Directory -Force $dir | Out-Null
 $fav = "$env:TEMP\Panel test"; New-Item -ItemType Directory -Force $fav | Out-Null
 $j = $fav.Replace('\', '\\')
 [IO.File]::WriteAllText("$dir\settings.json", "{`"onboarding_done`":true,`"onboarding_offered`":true,`"update_auto`":false,`"side_panel`":true,`"side_panel_icons`":false,`"side_panel_width`":240,`"favorites`":[`"$j`"],`"start_location`":`"home`",`"language`":`"vi`"}")
+# Bright on the left, dark on the right.
+Add-Type @'
+using System.Runtime.InteropServices;
+public static class Wp { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a, uint b, string s, uint f); }
+'@
+function Wall($left, $right) {
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i)
+  $g.Clear([Drawing.Color]::FromArgb($right, $right, $right)); $g.FillRectangle((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($left, $left, $left))), 0, 0, $b.Width / 2, $b.Height)
+  $f = "$env:TEMP\wall-$left-$right.png"; $i.Save($f); [void][Wp]::SystemParametersInfo(20, 0, $f, 3)
+}
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' EnableTransparency 1
+Wall 200 25; Start-Sleep 2
 $full = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $before = Work
 "screen $full, work $before"
 Start-Process $Arke; Start-Sleep 14; Shot '1-left'; Wins | ForEach-Object { Say $_ }
@@ -137,6 +154,23 @@ Check 'gone, the edge is free' ((Work).Right -eq $before.Right -and (Work).X -eq
 Start-Process $Arke; Start-Sleep 9; $z = Panel; if ($z) { Say $z }
 Check 'started again it is where it was' ($z -and $z.Seen.L -eq $i.Seen.L -and $z.Seen.Rr -eq $i.Seen.Rr)
 Shot '7-again'
+# Nearly clear, its words are light over a dark picture and dark over a bright one.
+Start-Process $Arke -ArgumentList '--quit' -Wait; Start-Sleep 3
+$f = "$dir\settings.json"; $j = [IO.File]::ReadAllText($f) -replace '"side_panel_clear":\s*\d+', '"side_panel_clear": 85' -replace '"side_panel_icons":\s*true', '"side_panel_icons": false'
+if ($j -notmatch 'side_panel_clear') { $j = ([regex]'\{').Replace($j, '{ "side_panel_clear": 85,', 1) }
+[IO.File]::WriteAllText($f, $j)
+Start-Process $Arke; Start-Sleep 9
+# Of the first rows, by their middle: what most of them is, and how much is much lighter or darker.
+function Marks($n) {
+  $i = New-Object Drawing.Bitmap 260, 400; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$Out\$n.png")
+  $v = for ($x = 40; $x -lt 200; $x++) { for ($y = 78; $y -lt 135; $y++) { [int]$i.GetPixel($x, $y).G } }
+  $m = ($v | Sort-Object)[[int]($v.Count / 2)]
+  [pscustomobject]@{ Most = $m; Lighter = @($v | Where-Object { $_ -gt $m + 70 }).Count; Darker = @($v | Where-Object { $_ -lt $m - 70 }).Count }
+}
+$x = Marks '8-bright'; "bright $x"; Check 'dark words over a bright picture' ($x.Darker -gt 60)
+Wall 25 200; Start-Sleep 5
+$x = Marks '9-dark'; "dark $x"; Check 'light words over a dark one, at once' ($x.Lighter -gt 60)
+Shot '9-all'
 'log:'; Get-Content "$env:LOCALAPPDATA\Arke\arke.log" | Select-String 'panic|ERROR|WARN' | Select-Object -Last 15
 Check 'no crash' (-not (Get-ChildItem "$env:LOCALAPPDATA\Arke" -Filter '*crash*' -ErrorAction SilentlyContinue))
 exit $bad

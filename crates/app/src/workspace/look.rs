@@ -56,7 +56,7 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
         .unwrap_or_else(|| is_dark(window.appearance()));
     // First: whether there is a material depends on both, and the accent and tint are worked out
     // against the dark palette.
-    if dark != theme::is_dark() {
+    if dark != theme::chosen_dark() {
         theme::set_dark(dark);
         window.refresh();
     }
@@ -91,7 +91,9 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
     // Material follows the setting; machines without Mica always get solid (Acrylic included).
     theme::set_mica(look.material != crate::settings::Material::Solid);
     theme::set_acrylic(look.material == crate::settings::Material::Acrylic);
-    window.set_background_appearance(if theme::mica() {
+    window.set_background_appearance(if crate::side_panel::is(window) {
+        crate::side_panel::background()
+    } else if theme::mica() {
         match look.material {
             crate::settings::Material::MicaAlt => gpui::WindowBackgroundAppearance::MicaAltBackdrop,
             crate::settings::Material::Acrylic => gpui::WindowBackgroundAppearance::AcrylicBackdrop,

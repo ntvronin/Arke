@@ -11,15 +11,22 @@
 
 use std::cell::Cell;
 use std::ffi::c_void;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use image::RgbImage;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
-    DwmGetWindowAttribute, DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmGetWindowAttribute,
+    DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint,
+};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize,
 };
 use windows::Win32::UI::Controls::{
     SetWindowTheme, TOOLTIPS_CLASSW, TTF_ABSOLUTE, TTF_TRACK, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
@@ -29,18 +36,18 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
     ABE_LEFT, ABE_RIGHT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABN_FULLSCREENAPP,
-    ABN_POSCHANGED, APPBARDATA, DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage,
-    SetWindowSubclass,
+    ABN_POSCHANGED, APPBARDATA, DefSubclassProc, DesktopWallpaper, IDesktopWallpaper,
+    RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetWindow, GetWindowLongPtrW,
     GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT,
-    HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOPMOST, RegisterWindowMessageW, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_STYLE, WM_APP,
-    WM_DISPLAYCHANGE, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVING, WM_NCDESTROY, WM_NCHITTEST,
-    WM_SIZING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
-    WS_POPUP,
+    HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOPMOST, RegisterWindowMessageW,
+    SPI_SETDESKWALLPAPER, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WINDOW_STYLE, WM_APP, WM_DISPLAYCHANGE, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVING,
+    WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SIZING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
@@ -69,6 +76,8 @@ pub enum Event {
     Sized(Place),
     /// The screens or the taskbar changed: it has to be placed again.
     Rearranged,
+    /// The desktop picture may be another.
+    Picture,
 }
 
 type Tell = Box<dyn Fn(Event) + Send>;
@@ -88,6 +97,9 @@ thread_local! {
     static DRAG: Cell<Option<bool>> = const { Cell::new(None) };
     /// The place it was put last. Asking for the same again tells Windows nothing.
     static PUT: Cell<Option<(Hold, Place)>> = const { Cell::new(None) };
+    /// How much of it lies past the left and the right edge of the screens, out of sight: at an
+    /// edge only the corners away from it are round.
+    static PAST: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
     /// The control that says names beside it, once made.
     static TIP: Cell<Option<isize>> = const { Cell::new(None) };
 }
@@ -140,6 +152,26 @@ fn rects(h: HWND) -> (RECT, RECT) {
     }
     (all, seen)
 }
+/// What is seen of the window on the screen.
+fn body(h: HWND) -> RECT {
+    let (mut r, (left, right)) = (rects(h).1, PAST.get());
+    r.left += left;
+    r.right -= right;
+    r
+}
+/// How much of the window lies past the left and the right edge of the screens, in its pixels.
+pub fn past() -> (i32, i32) {
+    PAST.get()
+}
+/// Where the panel is on the screen now.
+pub fn seen(window: WindowRef) -> Place {
+    place_of(body(hwnd(window)))
+}
+/// Whether no screen shows this point.
+fn nowhere(x: i32, y: i32) -> bool {
+    // SAFETY: only reads.
+    unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) }.is_invalid()
+}
 const fn place_of(r: RECT) -> Place {
     (r.left, r.top, r.right, r.bottom)
 }
@@ -152,8 +184,17 @@ pub fn prepare(window: WindowRef, told: impl Fn(Event) + Send + 'static) {
     PUT.set(None);
     HELD.set(Hold::Free);
     LISTED.set(false);
-    // SAFETY: the app's own window, on its thread.
+    PAST.set((0, 0));
+    // SAFETY: the app's own window, on its thread; `none` is a local of the size given.
     unsafe {
+        // It draws its own rim.
+        let none = DWMWA_COLOR_NONE;
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_BORDER_COLOR,
+            (&raw const none).cast(),
+            u32::try_from(size_of_val(&none)).unwrap_or_default(),
+        );
         // The taskbar drops its button only as the window is hidden.
         let _ = ShowWindow(h, SW_HIDE);
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
@@ -236,7 +277,15 @@ pub fn put(window: WindowRef, hold: Hold, near: Place, width: i32) -> Place {
     };
     PUT.set(Some((hold, want)));
     HELD.set(hold);
-    let corner = if hold == Hold::Free {
+    // Windows rounds all corners or none: those at the edge go past it, where no screen is.
+    let (middle, more) = (i32::midpoint(want.1, want.3), width_past(h));
+    let past = match hold {
+        Hold::Left if want.0 == whole.left && nowhere(want.0 - 1, middle) => (more, 0),
+        Hold::Right if want.2 == whole.right && nowhere(want.2, middle) => (0, more),
+        _ => (0, 0),
+    };
+    PAST.set(past);
+    let corner = if hold == Hold::Free || past != (0, 0) {
         DWMWCP_ROUND
     } else {
         DWMWCP_DONOTROUND
@@ -257,15 +306,21 @@ pub fn put(window: WindowRef, hold: Hold, near: Place, width: i32) -> Place {
             let _ = SetWindowPos(
                 h,
                 None,
-                want.0 - l,
+                want.0 - l - past.0,
                 want.1 - t,
-                want.2 - want.0 + l + r,
+                want.2 - want.0 + l + r + past.0 + past.1,
                 want.3 - want.1 + t + b,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
         }
     }
     want
+}
+
+/// How far past the edge the corners there go.
+fn width_past(h: HWND) -> i32 {
+    // SAFETY: only reads.
+    12 * i32::try_from(unsafe { GetDpiForWindow(h) }).unwrap_or(96) / 96
 }
 
 /// Gives the edge back to the other windows.
@@ -315,7 +370,7 @@ unsafe extern "system" fn proc(
                 let y = (lp.0 >> 16) as i16;
                 // SAFETY: only reads.
                 let dpi = i32::try_from(unsafe { GetDpiForWindow(h) }).unwrap_or(96);
-                keep.is_some() || i32::from(y) >= rects(h).1.top + 3 * dpi / 96
+                keep.is_some() || i32::from(y) >= body(h).top + 3 * dpi / 96
             };
             match keep {
                 _ if grip => LRESULT(HTCAPTION as isize),
@@ -338,7 +393,7 @@ unsafe extern "system" fn proc(
         WM_EXITSIZEMOVE => {
             let done = next();
             match DRAG.take() {
-                Some(true) => tell(Event::Sized(place_of(rects(h).1))),
+                Some(true) => tell(Event::Sized(place_of(body(h)))),
                 Some(false) => tell(moved(h)),
                 None => {}
             }
@@ -388,6 +443,11 @@ unsafe extern "system" fn proc(
             }
             next()
         }
+        // What is behind is looked up anyway: other settings tell little for nothing.
+        WM_SETTINGCHANGE if wp.0 == 0 || wp.0 == SPI_SETDESKWALLPAPER.0 as usize => {
+            tell(Event::Picture);
+            next()
+        }
         // Explorer started again and knows of no bars.
         _ if msg == restarted() => {
             LISTED.set(false);
@@ -406,7 +466,7 @@ fn restarted() -> u32 {
 
 /// Where the user let the panel go: at an edge if the pointer or the panel is at one.
 fn moved(h: HWND) -> Event {
-    let seen = rects(h).1;
+    let seen = body(h);
     let mut p = POINT::default();
     // SAFETY: `p` is a local; the rest only reads.
     let dpi = unsafe {
@@ -441,7 +501,7 @@ fn edge(x: i32, (left, right): (i32, i32), (whole, work): (RECT, RECT), near: i3
 pub fn show_tip(window: WindowRef, text: &str, dark: bool) {
     let h = hwnd(window);
     let mut p = POINT::default();
-    let seen = rects(h).1;
+    let seen = body(h);
     // SAFETY: `p` is a local.
     let over = unsafe { GetCursorPos(&raw mut p) }.is_ok()
         && (seen.left..seen.right).contains(&p.x)
@@ -534,9 +594,139 @@ pub fn hide_tip() {
     }
 }
 
+/// The mean color of the desktop picture under `at`, each part from 0 to 1. Reads the picture's
+/// file: not for the UI thread.
+pub fn behind(at: Place) -> Option<[f32; 3]> {
+    let (x, y) = (i32::midpoint(at.0, at.2), i32::midpoint(at.1, at.3));
+    let screen = screen_at(x, y).0;
+    // SAFETY: COM is started for this thread and ended again only if this started it.
+    let started = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let picture = picture_at(x, y);
+    if started {
+        // SAFETY: pairs with the start above; nothing of COM is kept.
+        unsafe { CoUninitialize() };
+    }
+    match picture.ok()? {
+        Picture::File(path) => mean_under(&small(&path)?, screen, at),
+        Picture::Color(c) => Some(c),
+    }
+}
+enum Picture {
+    File(PathBuf),
+    Color([f32; 3]),
+}
+fn picture_at(x: i32, y: i32) -> windows::core::Result<Picture> {
+    let take = |p: PWSTR| {
+        // SAFETY: a string Windows made for the caller, freed once.
+        unsafe {
+            let text = p.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(p.0.cast()));
+            text
+        }
+    };
+    // SAFETY: plain calls of the object made here; the strings are freed in `take`.
+    unsafe {
+        let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
+        let mut path = String::new();
+        for i in 0..desktop.GetMonitorDevicePathCount()? {
+            let id = take(desktop.GetMonitorDevicePathAt(i)?);
+            let id = arke_core::wide(&id);
+            let id = PCWSTR(id.as_ptr());
+            let r = desktop.GetMonitorRECT(id).unwrap_or_default();
+            if (r.left..r.right).contains(&x) && (r.top..r.bottom).contains(&y) {
+                path = desktop.GetWallpaper(id).map(take).unwrap_or_default();
+                break;
+            }
+        }
+        if path.is_empty() {
+            path = desktop
+                .GetWallpaper(PCWSTR::null())
+                .map(take)
+                .unwrap_or_default();
+        }
+        if !path.is_empty() {
+            return Ok(Picture::File(path.into()));
+        }
+        let c = desktop.GetBackgroundColor()?.0;
+        let part = |shift: u32| (c >> shift & 0xFF) as f32 / 255.;
+        Ok(Picture::Color([part(0), part(8), part(16)]))
+    }
+}
+/// The picture made small, kept until the file is another.
+fn small(path: &Path) -> Option<RgbImage> {
+    type Kept = (PathBuf, Option<std::time::SystemTime>, RgbImage);
+    static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+    let changed = std::fs::metadata(path).ok()?.modified().ok();
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((p, t, image)) = &*kept
+        && p == path
+        && *t == changed
+    {
+        return Some(image.clone());
+    }
+    let image = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?
+        .thumbnail(480, 480)
+        .to_rgb8();
+    *kept = Some((path.to_owned(), changed, image.clone()));
+    Some(image)
+}
+/// The mean of what `at` covers of `image`, which fills `screen` cut at the longer sides.
+fn mean_under(image: &RgbImage, screen: RECT, at: Place) -> Option<[f32; 3]> {
+    let (sw, sh) = (
+        (screen.right - screen.left) as f32,
+        (screen.bottom - screen.top) as f32,
+    );
+    let (iw, ih) = (image.width() as f32, image.height() as f32);
+    if sw <= 0. || sh <= 0. || iw <= 0. || ih <= 0. {
+        return None;
+    }
+    let k = (sw / iw).max(sh / ih);
+    let (dx, dy) = ((iw - sw / k) / 2., (ih - sh / k) / 2.);
+    let x = |v: i32| (v - screen.left) as f32 / k + dx;
+    let y = |v: i32| (v - screen.top) as f32 / k + dy;
+    let span = |a: f32, b: f32, n: u32| {
+        let a = (a.max(0.) as u32).min(n - 1);
+        a..(b.ceil().max(0.) as u32).clamp(a + 1, n)
+    };
+    let (mut sum, mut n) = ([0f32; 3], 0f32);
+    for py in span(y(at.1), y(at.3), image.height()) {
+        for px in span(x(at.0), x(at.2), image.width()) {
+            for (s, v) in sum.iter_mut().zip(image.get_pixel(px, py).0) {
+                *s += f32::from(v) / 255.;
+            }
+            n += 1.;
+        }
+    }
+    Some(sum.map(|s| s / n))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the part of the picture under the panel counts, cut as Windows fills the screen.
+    #[test]
+    fn what_is_behind_is_the_picture_there() {
+        // Twice as wide as the screen: its outer quarters are cut off.
+        let image = RgbImage::from_fn(80, 20, |x, _| {
+            image::Rgb(if x < 40 { [255; 3] } else { [0; 3] })
+        });
+        let screen = RECT {
+            left: 100,
+            top: 0,
+            right: 500,
+            bottom: 200,
+        };
+        let mean = |left, right| mean_under(&image, screen, (left, 0, right, 200));
+        assert_eq!(mean(100, 200), Some([1.; 3]));
+        assert_eq!(mean(400, 500), Some([0.; 3]));
+        assert_eq!(mean(200, 400), Some([0.5; 3]));
+    }
 
     /// Let go at an edge of the screen the pointer is on it stays there; anywhere else it floats.
     #[test]

@@ -181,7 +181,6 @@ impl Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .when(!theme::mica(), |d| d.bg(theme::frame()))
             .text_color(theme::text())
             .ui_font()
             .text_size(theme::fs_14())
