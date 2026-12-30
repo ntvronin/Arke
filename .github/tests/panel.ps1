@@ -86,6 +86,10 @@ if ($t) {
   Check 'a favorite opens in the window' ($now -match 'Panel test')
 } else { Check 'the favorite is listed' $false }
 
+Glide 700 500; Start-Sleep 1; $q = (Panel).Seen; $r = $t.Current.BoundingRectangle; Glide ($r.X + 20) ($r.Y + 20); Start-Sleep 2; Shot '2-tip'
+$tip = Wins | Where-Object { $_.Class -match 'tooltip' }; if ($tip) { Say $tip }
+Check 'a long name is said whole beside the wide panel' ($tip -and $tip.Seen.L -ge $q.Rr)
+
 # Dragged by its grip: floating, then at the other edge.
 $g = (Panel).Seen; Glide (($g.L + $g.Rr) / 2) ($g.T + 7); Down; Glide 700 260; Up; Start-Sleep 1; Shot '3-floating'
 $f = Panel; Say $f
@@ -113,6 +117,13 @@ $stuck = 0
   if (Wins | Where-Object { $_.Class -match 'tooltip' }) { $stuck++ }
 }
 Check "every time it leaves ($stuck stuck)" ($stuck -eq 0)
+
+# Its menu has room beside the column of icons.
+$n = @(Wins).Count
+Glide ($i.Seen.L + 26) ($i.Seen.T + 430); [U]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [U]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero)
+Start-Sleep 2; Shot '6-menu'; Wins | ForEach-Object { Say $_ }
+Check 'a right click opens the menu outside the column' (@(Wins | Where-Object { ($_.Seen.Rr - $_.Seen.L) -gt 120 -and $_.Seen.Rr -gt 700 -and $_.H -ne (Main).H }).Count -gt 0)
+[Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
 
 # It comes back where it was, and leaves the edge as it goes.
 Start-Process $Arke -ArgumentList '--quit' -Wait; Start-Sleep 4

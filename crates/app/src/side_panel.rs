@@ -374,7 +374,10 @@ thread_local! {
 impl Beside {
     pub(crate) fn say(text: &str, window: &Window) -> Option<Self> {
         #[cfg(windows)]
-        if theme::in_panel() && !crate::workspace::tooltips_hidden(window) {
+        // Asked of the window: the words come on a timer, after another window may have drawn.
+        if window.window_handle().downcast::<SidePanel>().is_some()
+            && !crate::workspace::tooltips_hidden(window)
+        {
             native::show_tip(crate::shell::window_ref(window)?, text, theme::is_dark());
             SAID.set(SAID.get().wrapping_add(1));
             return Some(Self(SAID.get()));
