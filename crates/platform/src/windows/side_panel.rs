@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use image::RgbImage;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS,
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmGetWindowAttribute,
@@ -28,28 +28,30 @@ use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize,
 };
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Controls::{
     SetWindowTheme, TOOLTIPS_CLASSW, TTF_ABSOLUTE, TTF_TRACK, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
     TTM_TRACKACTIVATE, TTM_TRACKPOSITION, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX,
     TTTOOLINFOW, WM_MOUSELEAVE,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
     ABE_LEFT, ABE_RIGHT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABN_FULLSCREENAPP,
     ABN_POSCHANGED, APPBARDATA, DefSubclassProc, DesktopWallpaper, IDesktopWallpaper,
     RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT,
-    HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOPMOST, RegisterWindowMessageW,
-    SPI_SETDESKWALLPAPER, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WINDOW_STYLE, WM_APP, WM_DISPLAYCHANGE, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVING,
-    WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SIZING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
+    CreateWindowExW, EnumThreadWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT,
+    HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOPMOST, IsWindowVisible,
+    IsZoomed, RegisterWindowMessageW, SM_CXFRAME, SM_CXPADDEDBORDER, SPI_SETDESKWALLPAPER, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_STYLE, WM_APP,
+    WM_DISPLAYCHANGE, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVING, WM_NCDESTROY, WM_NCHITTEST,
+    WM_SETTINGCHANGE, WM_SIZING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_POPUP,
 };
-use windows::core::{PCWSTR, PWSTR, w};
+use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
 use crate::types::WindowRef;
 
@@ -315,6 +317,55 @@ pub fn put(window: WindowRef, hold: Hold, near: Place, width: i32) -> Place {
         }
     }
     want
+}
+
+/// Takes the app's own maximized windows out from under the panel. Windows does it as the edge is
+/// taken, but one that is being opened meanwhile can keep the size it was given before.
+pub fn uncover(window: WindowRef) {
+    if HELD.get() == Hold::Free {
+        return;
+    }
+    let panel = place_of(body(hwnd(window)));
+    // SAFETY: only this thread's windows, told in `beside`; `panel` outlives the call.
+    unsafe {
+        let _ = EnumThreadWindows(
+            GetCurrentThreadId(),
+            Some(beside),
+            LPARAM(&raw const panel as isize),
+        );
+    }
+}
+unsafe extern "system" fn beside(h: HWND, panel: LPARAM) -> BOOL {
+    // SAFETY: the place `uncover` passes, which waits for this.
+    let panel = unsafe { *(panel.0 as *const Place) };
+    let seen = rects(h).1;
+    // SAFETY: a window of this thread.
+    unsafe {
+        let under = seen.left < panel.2
+            && seen.right > panel.0
+            && seen.top < panel.3
+            && seen.bottom > panel.1;
+        if under && IsZoomed(h).as_bool() && IsWindowVisible(h).as_bool() {
+            let (_, work) = screen_at(
+                i32::midpoint(seen.left, seen.right),
+                i32::midpoint(seen.top, seen.bottom),
+            );
+            let dpi = GetDpiForWindow(h);
+            // The borders of a maximized window are past the edges.
+            let b = GetSystemMetricsForDpi(SM_CXFRAME, dpi)
+                + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            let _ = SetWindowPos(
+                h,
+                None,
+                work.left - b,
+                work.top - b,
+                work.right - work.left + 2 * b,
+                work.bottom - work.top + 2 * b,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+    TRUE
 }
 
 /// How far past the edge the corners there go.

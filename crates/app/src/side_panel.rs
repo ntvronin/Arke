@@ -290,6 +290,16 @@ fn start(cx: &mut App) {
         })
         .detach();
     place(cx);
+    // The windows of the session open at the same time.
+    cx.spawn(async move |cx| {
+        for wait in [400, 1200, 3000] {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(wait))
+                .await;
+            native::uncover(window);
+        }
+    })
+    .detach();
 }
 #[cfg(not(windows))]
 fn start(_: &mut App) {}

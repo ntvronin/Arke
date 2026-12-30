@@ -172,6 +172,12 @@ Check 'dark words over a bright picture' ($x.Darker -gt 60 -or ($x.Most -lt 60 -
 Wall 25 200; Start-Sleep 5
 $x = Marks '9-dark'; "dark $x"; Check 'light words over a dark one, at once' ($x.Lighter -gt 60)
 Shot '9-all'
+# A window that was maximized comes back beside the panel, not under it.
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Mx { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }'
+[void][Mx]::ShowWindow((Main).H, 3); Start-Sleep 2
+Start-Process $Arke -ArgumentList '--quit' -Wait; Start-Sleep 3; Start-Process $Arke; Start-Sleep 10
+$m = Main; $p = Panel; Say $m; Say $p
+Check 'a maximized window opens beside the panel' ($m.Seen.L -ge $p.Seen.Rr - 1)
 'log:'; Get-Content "$env:LOCALAPPDATA\Arke\arke.log" | Select-String 'panic|ERROR|WARN' | Select-Object -Last 15
 Check 'no crash' (-not (Get-ChildItem "$env:LOCALAPPDATA\Arke" -Filter '*crash*' -ErrorAction SilentlyContinue))
 exit $bad
