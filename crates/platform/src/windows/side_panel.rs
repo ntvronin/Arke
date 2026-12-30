@@ -434,7 +434,7 @@ fn edge(x: i32, (left, right): (i32, i32), (whole, work): (RECT, RECT), near: i3
 /// Says `text` beside the panel at the pointer's height: a column of icons has no room for it.
 pub fn show_tip(window: WindowRef, text: &str, dark: bool) {
     let h = hwnd(window);
-    let mut words: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let mut words = arke_core::wide(text);
     let mut tool = TTTOOLINFOW {
         cbSize: u32::try_from(size_of::<TTTOOLINFOW>()).unwrap_or_default(),
         uFlags: TTF_TRACK | TTF_ABSOLUTE,

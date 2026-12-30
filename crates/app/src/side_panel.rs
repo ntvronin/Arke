@@ -28,7 +28,7 @@ use crate::theme;
 use crate::workspace::Workspace;
 
 #[cfg(windows)]
-use arke_platform::windows::side_panel as native;
+use crate::platform::side_panel as native;
 
 /// Ctrl+B in a window while the panel is out: the windows show their own sidebar too.
 static OWN_TOO: AtomicBool = AtomicBool::new(false);
@@ -183,7 +183,8 @@ fn open(cx: &mut App, services: &Services) {
 
 /// The smallest it gets: a column of icons.
 fn least() -> gpui::Size<gpui::Pixels> {
-    size(theme::rail_w(), px(160.))
+    // A little under it: Windows adds the invisible borders, and would push it off the screen.
+    size(theme::rail_w() - px(8.), px(160.))
 }
 
 /// Gives the panel's window its own smallest size: a workspace asks for that of a whole window.

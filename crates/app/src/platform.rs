@@ -39,6 +39,9 @@ pub(crate) mod http;
 pub(crate) mod sys;
 pub(crate) mod takeover;
 pub(crate) mod tray;
+/// The sidebar's own window (`side_panel.rs`), which only Windows has.
+#[cfg(windows)]
+pub(crate) use arke_platform::windows::side_panel;
 // The neutral parts, from the arke-platform crate.
 pub(crate) use arke_platform::{
     disc, drive_look, error, menu_handler, paths, shell_new, tag_mark, types,

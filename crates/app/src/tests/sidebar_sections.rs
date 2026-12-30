@@ -682,7 +682,29 @@ fn heading_menu(hide: &str, up: bool, down: bool) -> Vec<String> {
     }
     rows.push("-".to_owned());
     rows.push(t!("sidebar.follow_folder").into_owned());
+    if cfg!(windows) {
+        rows.push("-".to_owned());
+        rows.push(t!("panel.out").into_owned());
+    }
     rows
+}
+
+/// With the sidebar in a window of its own the others have none, until Ctrl+B asks for it.
+#[cfg(windows)]
+#[gpui::test]
+fn the_panel_takes_the_sidebar_out_of_the_window(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    refresh(cx);
+    assert!(drawn(cx, "this-pc-header"));
+    change(cx, |st| st.side_panel = true);
+    refresh(cx);
+    assert!(!drawn(cx, "this-pc-header"), "it is in the panel");
+    cx.update(|_, cx| crate::side_panel::toggle_own(cx));
+    refresh(cx);
+    let own = drawn(cx, "this-pc-header");
+    // For the other tests in this process.
+    cx.update(|_, cx| crate::side_panel::toggle_own(cx));
+    assert!(own, "Ctrl+B shows the window its own");
 }
 
 /// Brings the hidden section `name` back from the menu of `from` (a heading, or the sidebar's

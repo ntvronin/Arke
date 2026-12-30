@@ -1158,6 +1158,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
          that draw drives follow (Stores::DRIVES)",
     ),
     (
+        "side_panel.rs OWN_TOO",
+        "drawn by every window; a change redraws them all (WINDOW_REFRESHES)",
+    ),
+    (
         "system_look.rs ON",
         "whether the system's icons are drawn; a change redraws every window (WINDOW_REFRESHES)",
     ),
@@ -1853,6 +1857,10 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "file_icons.rs Drawn",
         "type and place icons already drawn, filled in as a view draws; the same look always \
          gives the same picture",
+    ),
+    (
+        "side_panel.rs Followed",
+        "what the panel last drew of the window used last; a change notifies the panel",
     ),
     (
         "system_look.rs Icons",
@@ -2837,6 +2845,11 @@ fn the_remote_shell_keeps_other_paths_from_the_system() {
 /// drawn, or state no view can follow. Everything else changes a store or a global through `cx`,
 /// and the views that draw it follow it (`redraw::follow`).
 const WINDOW_REFRESHES: &[(&str, usize, &str)] = &[
+    (
+        "side_panel.rs",
+        2,
+        "the sidebar leaves every window for its own, or comes back to them",
+    ),
     (
         "system_look.rs",
         3,

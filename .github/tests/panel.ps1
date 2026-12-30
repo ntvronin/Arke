@@ -20,6 +20,7 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, ref R r, uint f);
   public static List<W> Of(HashSet<uint> pids) {
     var l = new List<W>();
     EnumWindows((h, _) => { uint p; GetWindowThreadProcessId(h, out p);
@@ -50,7 +51,8 @@ function Panel { Wins | Where-Object { $_.Tool -and $_.Title -eq 'Arke' } | Sele
 function Main { Wins | Where-Object { -not $_.Tool -and $_.Class -notmatch 'tooltip' -and $_.Title } | Select-Object -First 1 }
 function Say($w) { "$($w.Title) [$($w.Class)] $($w.Seen.L),$($w.Seen.T) - $($w.Seen.Rr),$($w.Seen.B) tool=$($w.Tool) top=$($w.Top)" }
 function Api($json) { $json | & $Arke --api - | Out-String | ConvertFrom-Json }
-function Work { [Windows.Forms.Screen]::PrimaryScreen.WorkingArea }
+# Asked of Windows itself: .NET keeps what it read first.
+function Work { $r = New-Object U+R; [void][U]::SystemParametersInfo(0x30, 0, [ref]$r, 0); [Drawing.Rectangle]::FromLTRB($r.L, $r.T, $r.Rr, $r.B) }
 $bad = 0
 function Check($what, $ok) { "{0}  {1}" -f $(if ($ok) { 'OK  ' } else { 'FAIL' }), $what; if (-not $ok) { $script:bad++ } }
 
@@ -98,7 +100,7 @@ Check 'other windows keep off that edge' ((Work).Right -eq $q.Seen.L)
 Glide ($q.Seen.L - 2) 420; Down; Glide ($q.Seen.L - 82) 420; Up; Start-Sleep 1; Shot '5-wider'
 $w = Panel; Say $w; Check 'dragged wider it is wider' ([Math]::Abs(($w.Seen.Rr - $w.Seen.L) - 320) -le 6)
 Glide ($w.Seen.L - 2) 420; Down; Glide ($full.Width - 60) 420; Up; Start-Sleep 1
-$i = Panel; Say $i; Check 'dragged narrow it is a column of icons' ([Math]::Abs(($i.Seen.Rr - $i.Seen.L) - 52) -le 3)
+$i = Panel; Say $i; Check 'dragged narrow it is a column of icons' ([Math]::Abs(($i.Seen.Rr - $i.Seen.L) - 52) -le 1 -and $i.Seen.Rr -le $full.Width)
 Check 'and Windows keeps only that free' ((Work).Right -eq $i.Seen.L)
 Glide ($i.Seen.L + 26) ($i.Seen.T + 100); Start-Sleep 2; Shot '6-icons'
 $tip = Wins | Where-Object { $_.Class -match 'tooltip' }; if ($tip) { Say $tip }
