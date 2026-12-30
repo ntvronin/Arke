@@ -167,7 +167,8 @@ function Marks($n) {
   $m = ($v | Sort-Object)[[int]($v.Count / 2)]
   [pscustomobject]@{ Most = $m; Lighter = @($v | Where-Object { $_ -gt $m + 70 }).Count; Darker = @($v | Where-Object { $_ -lt $m - 70 }).Count }
 }
-$x = Marks '8-bright'; "bright $x"; Check 'dark words over a bright picture' ($x.Darker -gt 60)
+$x = Marks '8-bright'; "bright $x"; # Runners have no blur and show black instead: the words are dark on that, and not light.
+Check 'dark words over a bright picture' ($x.Darker -gt 60 -or ($x.Most -lt 60 -and $x.Lighter -eq 0))
 Wall 25 200; Start-Sleep 5
 $x = Marks '9-dark'; "dark $x"; Check 'light words over a dark one, at once' ($x.Lighter -gt 60)
 Shot '9-all'
