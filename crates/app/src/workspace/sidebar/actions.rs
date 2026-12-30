@@ -183,8 +183,13 @@ impl Workspace {
         self.close_sub_menu(window, cx);
         self.menu = None;
         if self.panel && Self::is_the_windows(&action) {
-            let front = !matches!(action, SidebarAction::TogglePin(_) | SidebarAction::TogglePinFile(_));
-            self.hand_on(front, cx, move |ws, window, cx| ws.run_sidebar_action(action, window, cx));
+            let front = !matches!(
+                action,
+                SidebarAction::TogglePin(_) | SidebarAction::TogglePinFile(_)
+            );
+            self.hand_on(front, cx, move |ws, window, cx| {
+                ws.run_sidebar_action(action, window, cx)
+            });
             return;
         }
         match action {

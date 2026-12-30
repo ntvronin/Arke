@@ -142,11 +142,8 @@ fn sync(cx: &mut App, services: &Services) {
 }
 
 fn open(cx: &mut App, services: &Services) {
-    let bounds = WindowBounds::Windowed(gpui::Bounds::centered(
-        None,
-        size(width(cx), px(640.)),
-        cx,
-    ));
+    let bounds =
+        WindowBounds::Windowed(gpui::Bounds::centered(None, size(width(cx), px(640.)), cx));
     let options = WindowOptions {
         window_bounds: Some(bounds),
         titlebar: Some(TitlebarOptions {
@@ -158,7 +155,7 @@ fn open(cx: &mut App, services: &Services) {
         focus: false,
         show: false,
         is_minimizable: false,
-        window_min_size: Some(size(theme::rail_w(), px(160.))),
+        window_min_size: Some(least()),
         window_background: if theme::mica() {
             gpui::WindowBackgroundAppearance::MicaBackdrop
         } else {
@@ -182,6 +179,16 @@ fn open(cx: &mut App, services: &Services) {
         return;
     }
     start(cx);
+}
+
+/// The smallest it gets: a column of icons.
+fn least() -> gpui::Size<gpui::Pixels> {
+    size(theme::rail_w(), px(160.))
+}
+
+/// Gives the panel's window its own smallest size: a workspace asks for that of a whole window.
+pub(crate) fn fit_least(window: &mut Window) {
+    window.set_min_size(least());
 }
 
 /// How wide the settings make it, in logical pixels.
@@ -253,7 +260,9 @@ fn placing(cx: &App, window: crate::shell::WindowRef) -> impl Fn() + 'static {
 fn place(cx: &mut App) {
     let Some(window) = handle(cx) else { return };
     let put = placing(cx, window);
-    cx.foreground_executor().spawn(async move { put() }).detach();
+    cx.foreground_executor()
+        .spawn(async move { put() })
+        .detach();
 }
 #[cfg(not(windows))]
 fn place(_: &mut App) {}

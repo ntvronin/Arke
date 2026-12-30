@@ -507,7 +507,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.panel {
-            self.hand_on(true, cx, move |ws, window, cx| ws.open_page_in_background(kind, activate, window, cx));
+            self.hand_on(true, cx, move |ws, window, cx| {
+                ws.open_page_in_background(kind, activate, window, cx)
+            });
             return;
         }
         if activate {

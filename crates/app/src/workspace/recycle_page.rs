@@ -44,7 +44,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.panel {
-            self.hand_on(true, cx, move |ws, window, cx| ws.open_recycle(new_tab, window, cx));
+            self.hand_on(true, cx, move |ws, window, cx| {
+                ws.open_recycle(new_tab, window, cx)
+            });
             return;
         }
         let existing = self.pages.recycle.as_ref().map(|p| p.owner.clone());
@@ -78,7 +80,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.panel {
-            self.hand_on(true, cx, move |ws, window, cx| ws.ask_recycle_whole(job, window, cx));
+            self.hand_on(true, cx, move |ws, window, cx| {
+                ws.ask_recycle_whole(job, window, cx)
+            });
             return;
         }
         if let Some(page) = self.pages.recycle.as_ref().filter(|p| self.shows(&p.owner)) {

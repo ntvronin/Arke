@@ -24,8 +24,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut this = Self::new(services, folder, false, None, None, Instant::now(), window, cx);
+        let mut this = Self::new(
+            services,
+            folder,
+            false,
+            None,
+            None,
+            Instant::now(),
+            window,
+            cx,
+        );
         this.panel = true;
+        side_panel::fit_least(window);
         this
     }
 

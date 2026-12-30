@@ -65,7 +65,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.panel {
-            self.hand_on(true, cx, move |ws, window, cx| ws.open_palette(&OpenPalette, window, cx));
+            self.hand_on(true, cx, move |ws, window, cx| {
+                ws.open_palette(&OpenPalette, window, cx)
+            });
             return;
         }
         let settings = &SettingsStore::global(cx).read(cx).settings;
@@ -91,7 +93,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.panel {
-            self.hand_on(true, cx, move |ws, window, cx| ws.open_command_palette(&OpenCommandPalette, window, cx));
+            self.hand_on(true, cx, move |ws, window, cx| {
+                ws.open_command_palette(&OpenCommandPalette, window, cx)
+            });
             return;
         }
         match &self.palette.open {

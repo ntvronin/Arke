@@ -76,7 +76,8 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $root = [Windows.Automation.AutomationElement]::FromHandle($p.H)
 $all = $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)
 $all | ForEach-Object { "  $($_.Current.Name) @ $($_.Current.BoundingRectangle)" } | Select-Object -First 45
-$t = $all | Where-Object { $_.Current.Name -match 'Panel test' } | Select-Object -First 1
+# The rows give no names: a favorite is the only one as tall.
+$t = $all | Where-Object { $_.Current.BoundingRectangle.Height -gt 48 -and $_.Current.BoundingRectangle.Height -lt 80 } | Select-Object -First 1
 if ($t) {
   $r = $t.Current.BoundingRectangle; Click ($r.X + $r.Width / 2) ($r.Y + $r.Height / 2); Start-Sleep 2; Shot '2-opened'
   $now = (Api '{"v":1,"cmd":"state","selection":false}').windows[0].tabs | ConvertTo-Json -Depth 9 -Compress; $now

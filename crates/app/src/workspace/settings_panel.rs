@@ -517,7 +517,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.panel {
-            self.hand_on(true, cx, move |ws, window, cx| ws.open_settings(&OpenSettings, window, cx));
+            self.hand_on(true, cx, move |ws, window, cx| {
+                ws.open_settings(&OpenSettings, window, cx)
+            });
             return;
         }
         // Already open: switch to that tab.

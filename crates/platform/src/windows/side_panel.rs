@@ -22,9 +22,9 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
 use windows::Win32::UI::Controls::{
-    TOOLTIPS_CLASSW, TTF_ABSOLUTE, TTF_TRACK, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH, TTM_TRACKACTIVATE,
-    TTM_TRACKPOSITION, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
-    SetWindowTheme,
+    SetWindowTheme, TOOLTIPS_CLASSW, TTF_ABSOLUTE, TTF_TRACK, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
+    TTM_TRACKACTIVATE, TTM_TRACKPOSITION, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX,
+    TTTOOLINFOW,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
@@ -34,7 +34,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetWindowLongPtrW, GetWindowRect,
-    HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
+    HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
     HTTOPRIGHT, HWND_BOTTOM, HWND_TOPMOST, RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_STYLE, WM_APP, WM_DISPLAYCHANGE,
@@ -193,10 +193,7 @@ pub fn scale(window: WindowRef) -> f32 {
 /// when it is free. Returns where it is now.
 pub fn put(window: WindowRef, hold: Hold, near: Place, width: i32) -> Place {
     let h = hwnd(window);
-    let (cx, cy) = (
-        i32::midpoint(near.0, near.2),
-        i32::midpoint(near.1, near.3),
-    );
+    let (cx, cy) = (i32::midpoint(near.0, near.2), i32::midpoint(near.1, near.3));
     let (whole, work) = screen_at(cx, cy);
     let want = if hold == Hold::Free {
         let_go(h);
@@ -212,7 +209,11 @@ pub fn put(window: WindowRef, hold: Hold, near: Place, width: i32) -> Place {
             if !LISTED.get() {
                 LISTED.set(SHAppBarMessage(ABM_NEW, &raw mut data) != 0);
             }
-            data.uEdge = if hold == Hold::Left { ABE_LEFT } else { ABE_RIGHT };
+            data.uEdge = if hold == Hold::Left {
+                ABE_LEFT
+            } else {
+                ABE_RIGHT
+            };
             data.rc = whole;
             if hold == Hold::Left {
                 data.rc.right = whole.left + width;
@@ -234,7 +235,11 @@ pub fn put(window: WindowRef, hold: Hold, near: Place, width: i32) -> Place {
     };
     PUT.set(Some((hold, want)));
     HELD.set(hold);
-    let corner = if hold == Hold::Free { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
+    let corner = if hold == Hold::Free {
+        DWMWCP_ROUND
+    } else {
+        DWMWCP_DONOTROUND
+    };
     // SAFETY: the app's own window, on its thread; `corner` is a local of the size given.
     unsafe {
         let _ = DwmSetWindowAttribute(
@@ -295,9 +300,24 @@ unsafe extern "system" fn proc(
             };
             let border = matches!(
                 at,
-                HTLEFT | HTRIGHT | HTTOP | HTBOTTOM | HTTOPLEFT | HTTOPRIGHT | HTBOTTOMLEFT | HTBOTTOMRIGHT
+                HTLEFT
+                    | HTRIGHT
+                    | HTTOP
+                    | HTBOTTOM
+                    | HTTOPLEFT
+                    | HTTOPRIGHT
+                    | HTBOTTOMLEFT
+                    | HTBOTTOMRIGHT
             );
+            // The grip begins at the very top, over most of the border there.
+            let grip = at == HTTOP && {
+                let y = (lp.0 >> 16) as i16;
+                // SAFETY: only reads.
+                let dpi = i32::try_from(unsafe { GetDpiForWindow(h) }).unwrap_or(96);
+                keep.is_some() || i32::from(y) >= rects(h).1.top + 3 * dpi / 96
+            };
             match keep {
+                _ if grip => LRESULT(HTCAPTION as isize),
                 Some(side) if border && at != side => LRESULT(HTCLIENT as isize),
                 _ => hit,
             }
@@ -453,7 +473,11 @@ pub fn show_tip(window: WindowRef, text: &str, dark: bool) {
                 tip
             }
         };
-        let theme = if dark { w!("DarkMode_Explorer") } else { w!("Explorer") };
+        let theme = if dark {
+            w!("DarkMode_Explorer")
+        } else {
+            w!("Explorer")
+        };
         let _ = SetWindowTheme(tip, theme, PCWSTR::null());
         SendMessageW(tip, TTM_UPDATETIPTEXTW, None, Some(info));
         let mut p = POINT::default();
@@ -493,7 +517,12 @@ mod tests {
     /// Let go at an edge of the screen the pointer is on it stays there; anywhere else it floats.
     #[test]
     fn it_holds_the_edge_it_is_let_go_at() {
-        let r = |left, right| RECT { left, top: 0, right, bottom: 1080 };
+        let r = |left, right| RECT {
+            left,
+            top: 0,
+            right,
+            bottom: 1080,
+        };
         // The second screen, to the left of the first.
         let second = (r(-1920, 0), r(-1920, 0));
         let at = |x, l, w| edge(x, (l, l + w), second, 28);

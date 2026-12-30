@@ -112,15 +112,18 @@ impl Render for Workspace {
             .settings
             .sidebar_collapsed;
         let out = crate::side_panel::takes_sidebar(cx);
-        let gone = horizontal && self.edit.is_none() && (out || !by_hand && {
-            let runs = super::sidebar::SectionRuns::of(true, cx);
-            // Its bottom row stays for the Shelf and the Recycle Bin. With neither, Settings and
-            // the workspaces go to the title row (`window_lead`).
-            !runs.sticky_home
-                && !runs.above_drawn
-                && !runs.below_drawn
-                && super::sidebar::Sidebar::foot_items(cx).is_empty()
-        });
+        let gone = horizontal
+            && self.edit.is_none()
+            && (out
+                || !by_hand && {
+                    let runs = super::sidebar::SectionRuns::of(true, cx);
+                    // Its bottom row stays for the Shelf and the Recycle Bin. With neither, Settings and
+                    // the workspaces go to the title row (`window_lead`).
+                    !runs.sticky_home
+                        && !runs.above_drawn
+                        && !runs.below_drawn
+                        && super::sidebar::Sidebar::foot_items(cx).is_empty()
+                });
         self.tell_panel(cx);
         if theme::set_sidebar_gone(gone) {
             for spot in self.drawn().spots() {

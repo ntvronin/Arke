@@ -722,7 +722,9 @@ impl Workspace {
     /// "+": the card for a new workspace; again, it closes.
     pub(crate) fn toggle_new_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.panel {
-            self.hand_on(true, cx, move |ws, window, cx| ws.toggle_new_workspace(window, cx));
+            self.hand_on(true, cx, move |ws, window, cx| {
+                ws.toggle_new_workspace(window, cx)
+            });
             return;
         }
         match self.saved.open_card().filter(|card| card.read(cx).is_new()) {
@@ -739,7 +741,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.panel {
-            self.hand_on(true, cx, move |ws, window, cx| ws.open_workspace_card(what, window, cx));
+            self.hand_on(true, cx, move |ws, window, cx| {
+                ws.open_workspace_card(what, window, cx)
+            });
             return;
         }
         let store = WorkspaceStore::global(cx).read(cx).workspaces();

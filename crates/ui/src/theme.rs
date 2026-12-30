@@ -438,7 +438,11 @@ pub fn in_panel() -> bool {
 }
 /// The sidebar's width in its own window, dragged to `base` (at 100%; 0 is the default).
 pub fn panel_full_width(base: f32) -> Pixels {
-    scaled_px(if base <= 0. { SIDEBAR_W_BASE } else { base.clamp(SIDEBAR_MIN, SIDEBAR_MAX) })
+    scaled_px(if base <= 0. {
+        SIDEBAR_W_BASE
+    } else {
+        base.clamp(SIDEBAR_MIN, SIDEBAR_MAX)
+    })
 }
 
 /// The dragged sidebar width at 100% (0 when it is the default).
