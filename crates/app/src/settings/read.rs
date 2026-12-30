@@ -212,6 +212,7 @@ settings! {
         search_history remember_folders remember_commands home_recent_files
         search_network_auto
         dav_redirects place_names favorite_names favorite_icons sidebar_collapsed
+        side_panel side_panel_icons side_panel_width side_panel_place
         sidebar_peek sidebar_peek_edge sidebar_follow
         layout_tip_seen font font_weight text_size background_image background_opacity ui_scale sidebar_width
         sidebar_split show_hidden show_extensions show_thumbnails network_thumbnails status_marks
@@ -234,7 +235,7 @@ settings! {
     lenient:
         tab_layout tab_strip_place new_tab last_tab density search_default theme dark_shade file_icons accent
         tint material copy_path_style start_location sort_by folders default_view nav_scope
-        language drag_default update_channel_choice group_by;
+        language drag_default update_channel_choice group_by side_panel_at;
     lists:
         pinned favorite_groups favorite_files search_network search_network_excluded
         search_skipped_drives search_excluded search_defaults_added_back net_places_removed

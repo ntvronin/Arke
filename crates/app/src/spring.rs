@@ -67,7 +67,7 @@ impl Target {
     pub(crate) fn view(&self, cx: &App) -> Option<Entity<Explorer>> {
         match self {
             Self::Explorer(e) => e.upgrade(),
-            Self::Workspace(w) => w.upgrade().map(|w| w.read(cx).active_view().clone()),
+            Self::Workspace(w) => w.upgrade().map(|w| w.read(cx).view_for_drops(cx)),
             Self::Tab { view, .. } => view.upgrade(),
         }
     }
@@ -79,7 +79,7 @@ impl Target {
         match self {
             Self::Explorer(e) => e.upgrade(),
             Self::Workspace(w) | Self::Tab { workspace: w, .. } => {
-                w.upgrade().map(|w| w.read(cx).active_view().clone())
+                w.upgrade().map(|w| w.read(cx).view_for_drops(cx))
             }
         }
     }

@@ -245,6 +245,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.panel {
+            crate::side_panel::change(cx, |s| s.side_panel_icons ^= true);
+            return;
+        }
+        if crate::side_panel::on(cx) {
+            crate::side_panel::toggle_own(cx);
+            return;
+        }
         if self.sidebar_is_rail() && theme::sidebar_squeezed() {
             self.toggle_squeezed(window, cx);
             return;
@@ -454,6 +462,10 @@ impl Workspace {
     /// sidebar over the content once it has rested there, still, for a moment, where the settings
     /// say it does. Moving again, clicking or leaving before then cancels it.
     fn rail_hovered(&mut self, x: Option<gpui::Pixels>, cx: &mut Context<Self>) {
+        // Its window has no content to open over.
+        if self.panel {
+            return;
+        }
         let ticket = self.sidebar.update(cx, |s, _| s.peek.bump());
         let opens = match SettingsStore::global(cx).read(cx).settings.peek_at() {
             PeekAt::Off => false,
@@ -583,6 +595,10 @@ impl Sidebar {
     /// drawn faded. Whatever is in the panes' bars leaves the row the mark, the drag area and the
     /// sidebar's button.
     fn brand_row_items(editing: bool, cx: &App) -> Vec<(crate::layout::Item, bool)> {
+        // Back and Forward are the windows'.
+        if theme::in_panel() {
+            return Vec::new();
+        }
         let here: Vec<(crate::layout::Item, bool)> = SettingsStore::try_global(cx).map_or_else(
             || {
                 crate::layout::Region::Nav
@@ -1439,6 +1455,9 @@ impl Sidebar {
     /// Back and forward for the active tab, dimmed when there is nowhere to go.
     fn rail_nav(&self, cx: &App) -> Option<gpui::Div> {
         use crate::explorer::{GoBack, GoForward};
+        if theme::in_panel() {
+            return None;
+        }
         // Each where it was put in the sidebar's top row (#707), not where it is in the panes'
         // bars, and not when it was hidden (#948).
         let (back_here, forward_here) = SettingsStore::try_global(cx).map_or((true, true), |s| {

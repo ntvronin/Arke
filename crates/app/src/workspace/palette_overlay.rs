@@ -64,6 +64,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| ws.open_palette(&OpenPalette, window, cx));
+            return;
+        }
         let settings = &SettingsStore::global(cx).read(cx).settings;
         match (settings.new_tab, settings.new_tab_folder.clone()) {
             (NewTabAction::Folder, Some(folder)) => {
@@ -86,6 +90,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| ws.open_command_palette(&OpenCommandPalette, window, cx));
+            return;
+        }
         match &self.palette.open {
             Some((palette, _)) => palette.update(cx, LocationPalette::enter_commands),
             None => self.show_palette(true, window, cx),

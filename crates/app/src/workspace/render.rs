@@ -38,6 +38,10 @@ impl Render for Workspace {
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::redraw::drawing(cx.entity_id());
+        if self.panel {
+            return self.render_panel(window, cx);
+        }
+        theme::set_panel(None);
         crate::frame_probe::frame_started();
         crate::a11y::sync(window);
         // Only the first frame times the start.
@@ -107,7 +111,8 @@ impl Render for Workspace {
             .read(cx)
             .settings
             .sidebar_collapsed;
-        let gone = horizontal && self.edit.is_none() && !by_hand && {
+        let out = crate::side_panel::takes_sidebar(cx);
+        let gone = horizontal && self.edit.is_none() && (out || !by_hand && {
             let runs = super::sidebar::SectionRuns::of(true, cx);
             // Its bottom row stays for the Shelf and the Recycle Bin. With neither, Settings and
             // the workspaces go to the title row (`window_lead`).
@@ -115,7 +120,8 @@ impl Render for Workspace {
                 && !runs.above_drawn
                 && !runs.below_drawn
                 && super::sidebar::Sidebar::foot_items(cx).is_empty()
-        };
+        });
+        self.tell_panel(cx);
         if theme::set_sidebar_gone(gone) {
             for spot in self.drawn().spots() {
                 self.view_at(spot).update(cx, |_, cx| cx.notify());
@@ -435,6 +441,7 @@ impl Render for Workspace {
             .children(self.status_said.element())
             // Last, so it is what a screen reader finds at the window's bottom edge.
             .children(self.render_status_line(cx))
+            .into_any_element()
     }
 }
 

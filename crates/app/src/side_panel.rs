@@ -1,0 +1,408 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
+//! The sidebar on its own: a small window that is always there, at the left or right edge of a
+//! screen or floating, from which folders and workspaces open in Arke's window (this fork's own).
+//!
+//! It draws the same sidebar the windows have, which are without it meanwhile. The window's root is
+//! [`SidePanel`] and not a `Workspace`, so everything that goes through Arke's windows (the
+//! session, single window mode, folders from other programs) passes it by. The workspace inside
+//! has a tab that is never shown; what opens something is handed to the window used last
+//! ([`hand_on`]).
+//!
+//! The settings say where it is and how wide; what the user does to the window changes them.
+//! Windows does the rest (`arke_platform::windows::side_panel`).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use gpui::{
+    App, Context, Entity, Global, Subscription, TitlebarOptions, Window, WindowBounds,
+    WindowHandle, WindowOptions, div, prelude::*, px, size,
+};
+
+use crate::explorer::Services;
+use crate::settings::{PanelAt, Settings, SettingsStore};
+use crate::theme;
+use crate::workspace::Workspace;
+
+#[cfg(windows)]
+use arke_platform::windows::side_panel as native;
+
+/// Ctrl+B in a window while the panel is out: the windows show their own sidebar too.
+static OWN_TOO: AtomicBool = AtomicBool::new(false);
+
+pub(crate) struct SidePanel {
+    ws: Entity<Workspace>,
+    _events: Subscription,
+}
+
+/// What the panel drew of the window used last, to draw again when that changed.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Shown {
+    pub(crate) view: gpui::EntityId,
+    pub(crate) pages: [bool; 3],
+    pub(crate) workspace: Option<String>,
+}
+#[derive(Default)]
+struct Followed(Option<Shown>);
+impl Global for Followed {}
+
+fn settings(cx: &App) -> Option<&Settings> {
+    SettingsStore::try_global(cx).map(|s| &s.read(cx).settings)
+}
+
+/// Whether the sidebar is out of the windows, in its own.
+pub(crate) fn on(cx: &App) -> bool {
+    cfg!(windows) && settings(cx).is_some_and(|s| s.side_panel)
+}
+/// Whether the windows go without a sidebar.
+pub(crate) fn takes_sidebar(cx: &App) -> bool {
+    on(cx) && !OWN_TOO.load(Ordering::Relaxed)
+}
+/// Ctrl+B in a window while the panel is out.
+pub(crate) fn toggle_own(cx: &mut App) {
+    OWN_TOO.fetch_xor(true, Ordering::Relaxed);
+    cx.refresh_windows();
+}
+
+/// What was asked for shows in a window's sidebar.
+pub(crate) fn show_own(cx: &mut App) {
+    if takes_sidebar(cx) {
+        toggle_own(cx);
+    }
+}
+
+pub(crate) fn window(cx: &App) -> Option<WindowHandle<SidePanel>> {
+    cx.windows()
+        .into_iter()
+        .find_map(|w| w.downcast::<SidePanel>())
+}
+/// No window but the panel is open.
+pub(crate) fn alone(cx: &App) -> bool {
+    cx.windows()
+        .iter()
+        .all(|w| w.downcast::<SidePanel>().is_some())
+}
+/// The workspace in the panel, for what goes through every one there is.
+pub(crate) fn workspace(cx: &App) -> Option<Entity<Workspace>> {
+    window(cx).and_then(|w| w.read(cx).ok().map(|p| p.ws.clone()))
+}
+
+/// Opens, closes and places the panel as the settings say, now and whenever they change.
+pub(crate) fn follow(cx: &mut App, services: &Services) {
+    if !cfg!(windows) {
+        return;
+    }
+    let store = SettingsStore::global(cx);
+    let services = services.clone();
+    let again = services.clone();
+    let mut seen = None;
+    cx.observe(&store, move |store, cx| {
+        let now = Look::of(&store.read(cx).settings);
+        if store.read(cx).loaded && seen != Some(now) {
+            seen = Some(now);
+            sync(cx, &services);
+        }
+    })
+    .detach();
+    cx.defer(move |cx| {
+        if SettingsStore::global(cx).read(cx).loaded {
+            sync(cx, &again);
+        }
+    });
+}
+#[derive(Clone, Copy, PartialEq)]
+struct Look(bool, PanelAt, bool, f32, u32);
+impl Look {
+    fn of(s: &Settings) -> Self {
+        Self(
+            s.side_panel,
+            s.side_panel_at,
+            s.side_panel_icons,
+            s.side_panel_width,
+            s.ui_scale,
+        )
+    }
+}
+
+fn sync(cx: &mut App, services: &Services) {
+    let want = on(cx);
+    match window(cx) {
+        Some(open) if !want => {
+            OWN_TOO.store(false, Ordering::Relaxed);
+            let _ = open.update(cx, |_, window, _| window.remove_window());
+        }
+        Some(_) => place(cx),
+        None if want => open(cx, services),
+        None => {}
+    }
+    cx.refresh_windows();
+}
+
+fn open(cx: &mut App, services: &Services) {
+    let bounds = WindowBounds::Windowed(gpui::Bounds::centered(
+        None,
+        size(width(cx), px(640.)),
+        cx,
+    ));
+    let options = WindowOptions {
+        window_bounds: Some(bounds),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Arke".into()),
+            appears_transparent: true,
+            ..Default::default()
+        }),
+        window_decorations: Some(crate::chrome::DECORATIONS),
+        focus: false,
+        show: false,
+        is_minimizable: false,
+        window_min_size: Some(size(theme::rail_w(), px(160.))),
+        window_background: if theme::mica() {
+            gpui::WindowBackgroundAppearance::MicaBackdrop
+        } else {
+            gpui::WindowBackgroundAppearance::Opaque
+        },
+        ..Default::default()
+    };
+    let services = services.clone();
+    let opened = cx.open_window(options, move |window, cx| {
+        let ws = cx.new(|cx| {
+            let home = crate::app_windows::home_folder();
+            Workspace::for_panel(services, home, window, cx)
+        });
+        cx.new(|cx| SidePanel {
+            _events: cx.observe(&ws, |_, _, cx| cx.notify()),
+            ws,
+        })
+    });
+    if let Err(err) = opened {
+        log::error!("cannot open the side panel: {err:#}");
+        return;
+    }
+    start(cx);
+}
+
+/// How wide the settings make it, in logical pixels.
+fn width(cx: &App) -> gpui::Pixels {
+    match settings(cx) {
+        Some(s) if !s.side_panel_icons => theme::panel_full_width(s.side_panel_width),
+        _ => theme::rail_w(),
+    }
+}
+
+#[cfg(windows)]
+fn hold(at: PanelAt) -> native::Hold {
+    match at {
+        PanelAt::Left => native::Hold::Left,
+        PanelAt::Right => native::Hold::Right,
+        PanelAt::Free => native::Hold::Free,
+    }
+}
+#[cfg(windows)]
+fn handle(cx: &mut App) -> Option<crate::shell::WindowRef> {
+    window(cx)?
+        .update(cx, |_, window, _| crate::shell::window_ref(window))
+        .ok()
+        .flatten()
+}
+
+/// Makes the new window the panel's and shows it at its place. None of it while the app is
+/// borrowed: Windows answers with messages the window handles at once.
+#[cfg(windows)]
+fn start(cx: &mut App) {
+    let Some(window) = handle(cx) else { return };
+    let (tx, rx) = flume::unbounded();
+    cx.spawn(async move |cx| {
+        while let Ok(event) = rx.recv_async().await {
+            cx.update(|cx| happened(event, cx));
+        }
+    })
+    .detach();
+    let put = placing(cx, window);
+    cx.foreground_executor()
+        .spawn(async move {
+            native::prepare(window, move |event| {
+                let _ = tx.send(event);
+            });
+            put();
+            native::show(window);
+            put();
+        })
+        .detach();
+}
+#[cfg(not(windows))]
+fn start(_: &mut App) {}
+
+/// Puts the window where the settings say.
+#[cfg(windows)]
+fn placing(cx: &App, window: crate::shell::WindowRef) -> impl Fn() + 'static {
+    let (at, place) = settings(cx).map_or((PanelAt::Left, None), |s| {
+        (s.side_panel_at, s.side_panel_place)
+    });
+    let width = f32::from(width(cx));
+    move || {
+        // The main screen until it was anywhere.
+        let [l, t, r, b] = place.unwrap_or([0, 120, 1, 840]);
+        let px = (width * native::scale(window)).round() as i32;
+        native::put(window, hold(at), (l, t, r, b), px);
+    }
+}
+#[cfg(windows)]
+fn place(cx: &mut App) {
+    let Some(window) = handle(cx) else { return };
+    let put = placing(cx, window);
+    cx.foreground_executor().spawn(async move { put() }).detach();
+}
+#[cfg(not(windows))]
+fn place(_: &mut App) {}
+
+/// The user moved or resized it, or the screens changed.
+#[cfg(windows)]
+fn happened(event: native::Event, cx: &mut App) {
+    let store = SettingsStore::global(cx);
+    let keep = |p: native::Place| Some([p.0, p.1, p.2, p.3]);
+    match event {
+        native::Event::Moved(at, p) => store.update(cx, |s, cx| {
+            s.update(
+                |s| {
+                    s.side_panel_place = keep(p);
+                    s.side_panel_at = match at {
+                        native::Hold::Left => PanelAt::Left,
+                        native::Hold::Right => PanelAt::Right,
+                        native::Hold::Free => PanelAt::Free,
+                    };
+                },
+                cx,
+            );
+        }),
+        native::Event::Sized(p) => {
+            let Some(scale) = handle(cx).map(native::scale) else {
+                return;
+            };
+            let base = (p.2 - p.0) as f32 / scale * 100. / theme::scale_pct() as f32;
+            store.update(cx, |s, cx| {
+                s.update(
+                    |s| {
+                        s.side_panel_place = keep(p);
+                        s.side_panel_icons = base < theme::SIDEBAR_COLLAPSE_BELOW;
+                        if !s.side_panel_icons {
+                            s.side_panel_width = base;
+                        }
+                    },
+                    cx,
+                );
+            });
+        }
+        native::Event::Rearranged => {}
+    }
+    // Also when nothing changed: let go near its edge it goes back there.
+    place(cx);
+}
+
+/// Turns the panel on or off.
+pub(crate) fn set(on: bool, cx: &mut App) {
+    change(cx, |s| s.side_panel = on);
+}
+pub(crate) fn change(cx: &mut App, f: impl FnOnce(&mut Settings)) {
+    SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx));
+}
+
+/// Runs `f` on the window used last, or a new one: what was asked of the panel happens there.
+/// `front`: it comes to the front, as what was asked for shows in it.
+pub(crate) fn hand_on(
+    services: &Services,
+    front: bool,
+    cx: &mut App,
+    f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) {
+    let services = services.clone();
+    cx.defer(move |cx| {
+        let host = crate::app_windows::last_window_here(cx).or_else(|| {
+            crate::app_windows::open_explorer_window(
+                cx,
+                &services,
+                None,
+                None,
+                Instant::now(),
+                None,
+            )
+        });
+        let Some(host) = host else { return };
+        let _ = host.update(cx, |ws, window, cx| {
+            f(ws, window, cx);
+            if front {
+                crate::app_windows::bring_to_front(window, None);
+            }
+        });
+        if front {
+            cx.activate(true);
+        }
+    });
+}
+
+/// The window used last drew itself: the panel marks what it shows.
+pub(crate) fn follow_window(shown: Shown, cx: &mut App) {
+    if !on(cx) || cx.default_global::<Followed>().0.as_ref() == Some(&shown) {
+        return;
+    }
+    cx.default_global::<Followed>().0 = Some(shown);
+    cx.defer(|cx| {
+        if let Some(ws) = workspace(cx) {
+            ws.update(cx, |_, cx| cx.notify());
+        }
+    });
+}
+
+/// Says a tooltip beside the panel, which has no room for it. Gone with what is returned.
+pub(crate) struct Beside(());
+impl Beside {
+    pub(crate) fn say(text: &str, window: &Window) -> Option<Self> {
+        #[cfg(windows)]
+        if theme::in_panel() && !crate::workspace::tooltips_hidden(window) {
+            native::show_tip(crate::shell::window_ref(window)?, text, theme::is_dark());
+            return Some(Self(()));
+        }
+        let _ = (text, window);
+        None
+    }
+}
+impl Drop for Beside {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        native::hide_tip();
+    }
+}
+
+impl Render for SidePanel {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        theme::set_panel(Some(window.viewport_size().width));
+        div()
+            .size_full()
+            // Before anything handles the event: the sidebar's width is this window's there too.
+            .child(
+                gpui::canvas(
+                    |_, _, _| {},
+                    |_, (), window, _| {
+                        let here = |window: &Window| {
+                            theme::set_panel(Some(window.viewport_size().width));
+                        };
+                        window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, window, _| {
+                            if phase == gpui::DispatchPhase::Capture {
+                                here(window);
+                            }
+                        });
+                        window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, window, _| {
+                            if phase == gpui::DispatchPhase::Capture {
+                                here(window);
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_0(),
+            )
+            .child(self.ws.clone())
+    }
+}

@@ -49,6 +49,7 @@ mod nav;
 mod pages;
 mod palette_overlay;
 pub(crate) use palette_overlay::new_tab_label;
+mod panel;
 mod panes;
 pub(crate) mod pindrop;
 mod place_rename;
@@ -518,6 +519,8 @@ pub(crate) struct Workspace {
     start_clock: StartClock,
     /// What "Read status line" said last (`status_read.rs`).
     status_said: status_read::StatusSaid,
+    /// It is the one in the sidebar's own window (`panel.rs`), which shows no tab.
+    panel: bool,
 }
 
 impl Workspace {
@@ -647,7 +650,10 @@ impl Workspace {
                 }
                 return;
             }
-            crate::session::activated(window.window_handle(), cx);
+            // Folders from outside don't go to the panel, and it is in no session.
+            if !this.panel {
+                crate::session::activated(window.window_handle(), cx);
+            }
             crate::platform::sys::sync_ui_settings(cx);
             // A package manager may have upgraded Arke while it ran in the background (#1920).
             crate::update::landed_while_resident(cx);
@@ -699,6 +705,9 @@ impl Workspace {
         );
         // Remember window position and size as they change (in memory, `session_state.rs`).
         let bounds = cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
+            if this.panel {
+                return;
+            }
             // Before the frame that has no sidebar for the keyboard any more.
             if this.squeeze_sidebar(window, cx) {
                 this.focus_active(window, cx);
@@ -764,6 +773,7 @@ impl Workspace {
             look_seen: theme::look(),
             start_clock: StartClock::for_window(started_at),
             status_said: status_read::StatusSaid::default(),
+            panel: false,
         };
         let pane = this.make_pane(start_path, bench, started_at, window, cx);
         this.tabs.push(Tab::new(pane));
@@ -866,8 +876,12 @@ impl Workspace {
 
     /// Tabs are on top (setting).
     fn horizontal_tabs(cx: &App) -> bool {
-        cx.try_global::<crate::settings::GlobalSettings>()
-            .is_some_and(|g| g.0.read(cx).settings.tab_layout == TabLayout::Horizontal)
+        // The sidebar in a window of its own has none, and the others have no sidebar for them.
+        crate::theme::in_panel()
+            || crate::side_panel::takes_sidebar(cx)
+            || cx
+                .try_global::<crate::settings::GlobalSettings>()
+                .is_some_and(|g| g.0.read(cx).settings.tab_layout == TabLayout::Horizontal)
     }
 }
 

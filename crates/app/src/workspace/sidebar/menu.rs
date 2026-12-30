@@ -174,8 +174,10 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::WindowRestore => Icon::WinRestore,
         A::WindowClose => Icon::WinClose,
         A::OpenSettings | A::HomeSettings => Icon::Settings,
-        A::SetSidebarPeek(_) => Icon::Sidebar,
+        A::SetSidebarPeek(_) | A::SetPanel(_) => Icon::Sidebar,
         A::ToggleFollow(true)
+        | A::PanelAt { now: true, .. }
+        | A::PanelIcons(true)
         | A::FavoritesAsList(true)
         | A::WorkspaceAuto { on: true, .. }
         | A::WorkspaceFirst { on: true, .. } => Icon::Check,
@@ -202,6 +204,8 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::OpenAsFolder(_)
         | A::RevealFile(_)
         | A::ToggleFollow(false)
+        | A::PanelAt { now: false, .. }
+        | A::PanelIcons(false)
         | A::FavoritesAsList(false)
         | A::CloseOtherTabs(_)
         | A::CloseAllTabs
@@ -312,6 +316,9 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         | A::MapDrive
         | A::RemoveRecent(_)
         | A::SetSidebarPeek(_)
+        | A::SetPanel(_)
+        | A::PanelAt { .. }
+        | A::PanelIcons(_)
         | A::ToggleFollow(_)
         | A::FavoritesAsList(_)
         | A::ShelfToHere { .. }
@@ -433,6 +440,7 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::ShelfClear | A::ShelfRemove(_) => 10,
         A::HistoryJump { .. } | A::TimelineStep { .. } => 11,
         A::SetSidebarPeek(_) => 12,
+        A::SetPanel(_) | A::PanelAt { .. } | A::PanelIcons(_) => 13,
         A::ToggleFollow(_) => 14,
         A::FavoritesAsList(_) => 15,
         // The "All tabs" list: the tabs, then what the title row had no room for.
@@ -1689,7 +1697,11 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let items = Self::window_menu_rows(window);
+        let items = if self.panel {
+            Self::panel_rows(cx)
+        } else {
+            Self::window_menu_rows(window)
+        };
         self.open_sidebar_menu(position, items, cx);
     }
 

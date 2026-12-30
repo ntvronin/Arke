@@ -289,7 +289,7 @@ pub(crate) fn open_explorer_window(
     // The startup path is string handling only; existence isn't checked, since startup must not
     // touch locations that might block. No path given: if settings say "last location/last tabs",
     // open there (switching once settings finish loading).
-    let first_window = cx.windows().is_empty();
+    let first_window = crate::side_panel::alone(cx);
     let (last, sessions, pinned, place, remembered, single_window, loaded) = {
         let store = settings::SettingsStore::global(cx).read(cx);
         let state = store.state.get();

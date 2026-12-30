@@ -171,6 +171,7 @@ mod shelf;
 mod shell;
 #[cfg(windows)]
 mod shell_host;
+mod side_panel;
 mod spring;
 mod startup_wait;
 mod system_look;
@@ -705,6 +706,10 @@ fn app_main(mut args: Args) {
             follow_autostart_setting(&store, &services, cx);
             follow_takeover_setting(&store, &services, cx);
             follow_win_e_hook(&store, &services, cx);
+        }
+        // The sidebar in a window of its own, if it is set to be.
+        if bench.is_none() {
+            side_panel::follow(cx, &services);
         }
         // The key that brings Arke forward from any program (#293); none is set by default.
         if bench.is_none() {

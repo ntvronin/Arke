@@ -423,6 +423,24 @@ pub fn set_sidebar_base(base: f32) -> bool {
     true
 }
 
+thread_local! {
+    /// How wide the window of the sidebar on its own is, while that one is drawn or handles an
+    /// event: there the sidebar is as wide as the window.
+    static PANEL: std::cell::Cell<Option<Pixels>> = const { std::cell::Cell::new(None) };
+}
+/// The window being drawn is the sidebar's own, this wide, or (`None`) any other.
+pub fn set_panel(width: Option<Pixels>) {
+    PANEL.set(width);
+}
+/// Whether the window being drawn is the sidebar's own.
+pub fn in_panel() -> bool {
+    PANEL.get().is_some()
+}
+/// The sidebar's width in its own window, dragged to `base` (at 100%; 0 is the default).
+pub fn panel_full_width(base: f32) -> Pixels {
+    scaled_px(if base <= 0. { SIDEBAR_W_BASE } else { base.clamp(SIDEBAR_MIN, SIDEBAR_MAX) })
+}
+
 /// The dragged sidebar width at 100% (0 when it is the default).
 pub fn sidebar_base() -> f32 {
     f32::from_bits(SIDEBAR_BASE.load(Ordering::Relaxed))
@@ -430,6 +448,9 @@ pub fn sidebar_base() -> f32 {
 
 /// Full sidebar width, including the left margin.
 pub fn sidebar_full_width() -> Pixels {
+    if let Some(width) = PANEL.get() {
+        return width;
+    }
     let bits = SIDEBAR_BASE.load(Ordering::Relaxed);
     scaled_px(if bits == 0 {
         SIDEBAR_W_BASE
@@ -564,6 +585,9 @@ pub fn set_sidebar_collapsed(collapsed: bool) -> bool {
 /// Whether the sidebar is collapsed to its rail, by the user or for want of room in the window
 /// being drawn ([`set_sidebar_squeezed`]).
 pub fn sidebar_collapsed() -> bool {
+    if let Some(width) = PANEL.get() {
+        return width < scaled_px(SIDEBAR_COLLAPSE_BELOW);
+    }
     SIDEBAR_COLLAPSED.load(Ordering::Relaxed) || sidebar_squeezed()
 }
 
@@ -587,7 +611,7 @@ pub fn set_sidebar_squeezed(squeezed: bool) {
 
 /// Whether the sidebar is its rail only because the window has no room for all of it.
 pub fn sidebar_squeezed() -> bool {
-    SIDEBAR_SQUEEZED.load(Ordering::Relaxed)
+    !in_panel() && SIDEBAR_SQUEEZED.load(Ordering::Relaxed)
 }
 
 static SIDEBAR_GONE: AtomicBool = AtomicBool::new(false);
@@ -604,7 +628,7 @@ pub fn set_sidebar_gone(gone: bool) -> bool {
 
 /// Whether the sidebar's column isn't drawn, having nothing to show.
 pub fn sidebar_gone() -> bool {
-    SIDEBAR_GONE.load(Ordering::Relaxed)
+    !in_panel() && SIDEBAR_GONE.load(Ordering::Relaxed)
 }
 
 /// The sidebar's width now: full, the column of icons, or when it has nothing to show the

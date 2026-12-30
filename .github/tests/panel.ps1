@@ -1,0 +1,116 @@
+# The sidebar in its own window, on a real desktop: held at an edge, floating, resized, and
+# opening folders in Arke's window.
+param([string]$Arke, [string]$Out)
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force $Out | Out-Null
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class U {
+  public struct R { public int L, T, Rr, B; }
+  public class W { public IntPtr H; public string Title, Class; public bool Tool, Top; public R Seen; }
+  delegate bool E(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(E e, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int n);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  public static List<W> Of(HashSet<uint> pids) {
+    var l = new List<W>();
+    EnumWindows((h, _) => { uint p; GetWindowThreadProcessId(h, out p);
+      if (pids.Contains(p) && IsWindowVisible(h)) {
+        var t = new StringBuilder(300); GetWindowText(h, t, 300); var c = new StringBuilder(300); GetClassName(h, c, 300);
+        R r; DwmGetWindowAttribute(h, 9, out r, 16); int x = GetWindowLong(h, -20);
+        l.Add(new W { H = h, Title = t.ToString(), Class = c.ToString(), Tool = (x & 0x80) != 0, Top = (x & 8) != 0, Seen = r }); }
+      return true; }, IntPtr.Zero);
+    return l; }
+}
+'@
+[void][U]::SetProcessDPIAware()
+function Shot($n) {
+  $b = [Windows.Forms.SystemInformation]::VirtualScreen
+  $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+  $g = [Drawing.Graphics]::FromImage($i); try { $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size) } catch {}
+  $i.Save("$Out\$n.png")
+}
+function Glide($x, $y) {
+  $c = [Windows.Forms.Cursor]::Position
+  1..25 | ForEach-Object { [void][U]::SetCursorPos($c.X + ($x - $c.X) * $_ / 25, $c.Y + ($y - $c.Y) * $_ / 25); [U]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 14 }
+}
+function Down { [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 250 }
+function Up { [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 900 }
+function Click($x, $y) { Glide $x $y; Start-Sleep -Milliseconds 150; Down; Up }
+function Wins { $s = New-Object 'Collections.Generic.HashSet[uint32]'; Get-Process arke -ErrorAction SilentlyContinue | ForEach-Object { [void]$s.Add([uint32]$_.Id) }; [U]::Of($s) }
+function Panel { Wins | Where-Object { $_.Tool -and $_.Title -eq 'Arke' } | Select-Object -First 1 }
+function Main { Wins | Where-Object { -not $_.Tool -and $_.Class -notmatch 'tooltip' -and $_.Title } | Select-Object -First 1 }
+function Say($w) { "$($w.Title) [$($w.Class)] $($w.Seen.L),$($w.Seen.T) - $($w.Seen.Rr),$($w.Seen.B) tool=$($w.Tool) top=$($w.Top)" }
+function Api($json) { $json | & $Arke --api - | Out-String | ConvertFrom-Json }
+function Work { [Windows.Forms.Screen]::PrimaryScreen.WorkingArea }
+$bad = 0
+function Check($what, $ok) { "{0}  {1}" -f $(if ($ok) { 'OK  ' } else { 'FAIL' }), $what; if (-not $ok) { $script:bad++ } }
+
+$OutputEncoding = New-Object Text.UTF8Encoding $false
+$dir = "$env:APPDATA\Arke"; New-Item -ItemType Directory -Force $dir | Out-Null
+$fav = "$env:TEMP\Panel test"; New-Item -ItemType Directory -Force $fav | Out-Null
+$j = $fav.Replace('\', '\\')
+[IO.File]::WriteAllText("$dir\settings.json", "{`"onboarding_done`":true,`"onboarding_offered`":true,`"update_auto`":false,`"side_panel`":true,`"side_panel_icons`":false,`"side_panel_width`":240,`"favorites`":[`"$j`"],`"start_location`":`"home`",`"language`":`"vi`"}")
+$full = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $before = Work
+"screen $full, work $before"
+Start-Process $Arke; Start-Sleep 14; Shot '1-left'; Wins | ForEach-Object { Say $_ }
+$p = Panel
+Check 'the panel is there, over the others and off the taskbar' ($p -and $p.Top)
+if (-not $p) { Get-Content "$env:LOCALAPPDATA\Arke\arke.log" -Tail 40; exit 1 }
+Check 'it is at the left edge, 240 wide' ($p.Seen.L -eq 0 -and [Math]::Abs($p.Seen.Rr - 240) -le 2)
+Check 'other windows keep off it' ((Work).X -eq $p.Seen.Rr)
+$m = Main; Check 'Arke has its window too' ($null -ne $m)
+
+# A click on a place opens it in the window.
+$st = Api '{"v":1,"cmd":"state","selection":false}'; $st.windows | ConvertTo-Json -Depth 9 -Compress
+Check 'the panel is no window of the session' (@($st.windows).Count -eq 1)
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$root = [Windows.Automation.AutomationElement]::FromHandle($p.H)
+$all = $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)
+$all | ForEach-Object { "  $($_.Current.Name) @ $($_.Current.BoundingRectangle)" } | Select-Object -First 45
+$t = $all | Where-Object { $_.Current.Name -match 'Panel test' } | Select-Object -First 1
+if ($t) {
+  $r = $t.Current.BoundingRectangle; Click ($r.X + $r.Width / 2) ($r.Y + $r.Height / 2); Start-Sleep 2; Shot '2-opened'
+  $now = (Api '{"v":1,"cmd":"state","selection":false}').windows[0].tabs | ConvertTo-Json -Depth 9 -Compress; $now
+  Check 'a favorite opens in the window' ($now -match 'Panel test')
+} else { Check 'the favorite is listed' $false }
+
+# Dragged by its grip: floating, then at the other edge.
+$g = (Panel).Seen; Glide (($g.L + $g.Rr) / 2) ($g.T + 7); Down; Glide 700 260; Up; Start-Sleep 1; Shot '3-floating'
+$f = Panel; Say $f
+Check 'let go in the middle it floats' ($f.Seen.L -gt 300 -and $f.Seen.L -lt 700)
+Check 'and gives the edge back' ((Work).X -eq $before.X)
+$g = $f.Seen; Glide (($g.L + $g.Rr) / 2) ($g.T + 7); Down; Glide ($full.Width - 4) 300; Up; Start-Sleep 1; Shot '4-right'
+$q = Panel; Say $q
+Check 'let go at the right edge it stays there' ([Math]::Abs($q.Seen.Rr - $full.Width) -le 1 -and [Math]::Abs(($q.Seen.Rr - $q.Seen.L) - 240) -le 3)
+Check 'other windows keep off that edge' ((Work).Right -eq $q.Seen.L)
+
+# Its inner edge resizes it; narrow enough it is icons, with their names beside it.
+Glide ($q.Seen.L - 2) 420; Down; Glide ($q.Seen.L - 82) 420; Up; Start-Sleep 1; Shot '5-wider'
+$w = Panel; Say $w; Check 'dragged wider it is wider' ([Math]::Abs(($w.Seen.Rr - $w.Seen.L) - 320) -le 6)
+Glide ($w.Seen.L - 2) 420; Down; Glide ($full.Width - 60) 420; Up; Start-Sleep 1
+$i = Panel; Say $i; Check 'dragged narrow it is a column of icons' ([Math]::Abs(($i.Seen.Rr - $i.Seen.L) - 52) -le 3)
+Check 'and Windows keeps only that free' ((Work).Right -eq $i.Seen.L)
+Glide ($i.Seen.L + 26) ($i.Seen.T + 100); Start-Sleep 2; Shot '6-icons'
+$tip = Wins | Where-Object { $_.Class -match 'tooltip' }; if ($tip) { Say $tip }
+Check 'pointed at, an icon says its name beside the panel' ($tip -and $tip.Seen.Rr -le $i.Seen.L)
+Glide 500 500; Start-Sleep 1
+Check 'and is quiet again' (-not (Wins | Where-Object { $_.Class -match 'tooltip' }))
+
+# It comes back where it was, and leaves the edge as it goes.
+Start-Process $Arke -ArgumentList '--quit' -Wait; Start-Sleep 4
+Check 'gone, the edge is free' ((Work).Right -eq $before.Right)
+Start-Process $Arke; Start-Sleep 9; $z = Panel; if ($z) { Say $z }
+Check 'started again it is where it was' ($z -and $z.Seen.L -eq $i.Seen.L -and $z.Seen.Rr -eq $i.Seen.Rr)
+Shot '7-again'
+'log:'; Get-Content "$env:LOCALAPPDATA\Arke\arke.log" | Select-String 'panic|ERROR|WARN' | Select-Object -Last 15
+Check 'no crash' (-not (Get-ChildItem "$env:LOCALAPPDATA\Arke" -Filter '*crash*' -ErrorAction SilentlyContinue))
+exit $bad

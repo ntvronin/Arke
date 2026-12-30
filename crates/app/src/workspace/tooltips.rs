@@ -20,12 +20,20 @@ pub(crate) struct Tooltip {
     text: SharedString,
     /// See [`rests_after_drop`].
     quiet: bool,
+    /// Said beside the window instead: the sidebar's own has no room for it.
+    beside: Option<crate::side_panel::Beside>,
 }
 
 impl Tooltip {
     pub(crate) fn view(text: impl Into<SharedString>, window: &Window, cx: &mut App) -> AnyView {
         let (text, quiet) = (text.into(), rests_after_drop(window));
-        cx.new(|_| Self { text, quiet }).into()
+        let beside = crate::side_panel::Beside::say(&text, window);
+        cx.new(|_| Self {
+            text,
+            quiet,
+            beside,
+        })
+        .into()
     }
 }
 
@@ -85,11 +93,13 @@ pub(crate) struct TooltipBelow {
     pad: Pixels,
     /// See [`rests_after_drop`].
     quiet: bool,
+    beside: Option<crate::side_panel::Beside>,
 }
 
 impl Render for TooltipBelow {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().when(!self.quiet && !tooltips_hidden(window), |d| {
+        let shown = !self.quiet && self.beside.is_none() && !tooltips_hidden(window);
+        div().when(shown, |d| {
             let card = d.pt(self.pad).child(tooltip_text(&self.text));
             div().child(heard(card, || self.text.to_string()))
         })
@@ -128,7 +138,14 @@ pub(crate) trait TooltipBelowExt:
                 (b.bottom() + theme::tooltip_gap() - top).max(px(0.))
             });
             let (text, quiet) = (text.clone(), rests_after_drop(window));
-            cx.new(|_| TooltipBelow { text, pad, quiet }).into()
+            let beside = crate::side_panel::Beside::say(&text, window);
+            cx.new(|_| TooltipBelow {
+                text,
+                pad,
+                quiet,
+                beside,
+            })
+            .into()
         })
     }
 }
@@ -147,7 +164,8 @@ impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // gpui puts a tooltip 1 px below the mouse, where the pointer's own arrow covers its
         // corner (#246). Like File Explorer's, it goes below the pointer instead.
-        div().when(!self.quiet && !tooltips_hidden(window), |d| {
+        let shown = !self.quiet && self.beside.is_none() && !tooltips_hidden(window);
+        div().when(shown, |d| {
             let card = below_pointer(tooltip_text(&self.text));
             d.child(heard(card, || self.text.to_string()))
         })

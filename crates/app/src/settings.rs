@@ -276,6 +276,17 @@ pub(crate) enum PeekAt {
     Edge,
 }
 
+/// Where the sidebar's own window is (`side_panel.rs`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PanelAt {
+    #[default]
+    Left,
+    Right,
+    /// Anywhere the user put it.
+    Free,
+}
+
 /// What closing the last tab does (#253, #255).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1156,6 +1167,15 @@ pub(crate) struct Settings {
     pub(crate) file_icons: FileIcons,
     /// The sidebar is collapsed to a column of icons (Ctrl+B).
     pub(crate) sidebar_collapsed: bool,
+    /// The sidebar is a window of its own (`side_panel.rs`), and the others are without it.
+    pub(crate) side_panel: bool,
+    /// Which edge of the screen it is at, if any.
+    pub(crate) side_panel_at: PanelAt,
+    /// It is a column of icons, or as wide as it was dragged (at 100%; 0 is the default).
+    pub(crate) side_panel_icons: bool,
+    pub(crate) side_panel_width: f32,
+    /// Where it was last, in screen pixels: left, top, right, bottom. It says which screen, too.
+    pub(crate) side_panel_place: Option<[i32; 4]>,
     /// The collapsed sidebar opens over the content while the pointer rests on it (#122).
     pub(crate) sidebar_peek: bool,
     /// ... but only while it rests at the window's left edge, beside the icons (#1154).
@@ -1546,6 +1566,11 @@ impl Default for Settings {
             dark_shade: DarkShade::default(),
             file_icons: FileIcons::default(),
             sidebar_collapsed: false,
+            side_panel: false,
+            side_panel_at: PanelAt::default(),
+            side_panel_icons: true,
+            side_panel_width: 0.,
+            side_panel_place: None,
             sidebar_peek: false,
             sidebar_peek_edge: false,
             sidebar_follow: false,

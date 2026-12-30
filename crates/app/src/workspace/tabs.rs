@@ -133,6 +133,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| {
+                let at = ws.end_of_tabs();
+                ws.open_folder_tab(path, at, activate, window, cx);
+            });
+            return;
+        }
         if Self::one_tab_per_folder(cx)
             && let Some((tab, pane)) = self.tab_showing(&path, self.slot_at(at).right, cx)
         {
@@ -923,6 +930,10 @@ impl Workspace {
 
     /// Opens a new tab on the current folder without going through Ctrl+T.
     pub(super) fn new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| ws.new_tab(&NewTab, window, cx));
+            return;
+        }
         let path = self.current_dir(cx);
         let at = self.end_of_tabs();
         self.open_tab(path, at, true, window, cx);
@@ -1073,6 +1084,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| ws.navigate_active(path, window, cx));
+            return;
+        }
         // A pinned tab keeps what it shows, a page over it included: another folder opens beside it.
         if self.active_pinned_elsewhere(&path, cx) {
             self.open_child_tab(self.active, path, true, window, cx);

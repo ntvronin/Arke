@@ -516,6 +516,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| ws.open_settings(&OpenSettings, window, cx));
+            return;
+        }
         // Already open: switch to that tab.
         let existing = self.pages.settings.as_ref().map(|p| p.owner.clone());
         if self.go_to_page(existing.as_ref(), window, cx) {

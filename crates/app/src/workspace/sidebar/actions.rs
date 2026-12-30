@@ -182,6 +182,11 @@ impl Workspace {
         // Before the action, which may put the keyboard somewhere.
         self.close_sub_menu(window, cx);
         self.menu = None;
+        if self.panel && Self::is_the_windows(&action) {
+            let front = !matches!(action, SidebarAction::TogglePin(_) | SidebarAction::TogglePinFile(_));
+            self.hand_on(front, cx, move |ws, window, cx| ws.run_sidebar_action(action, window, cx));
+            return;
+        }
         match action {
             // Their rows open a submenu (`submenu.rs`).
             SidebarAction::MoreOptions(_) | SidebarAction::GroupsFor(_) => {}
@@ -199,6 +204,13 @@ impl Workspace {
                 self.ask_recycle_whole(crate::recycle_bin::Job::Restore, window, cx);
             }
             SidebarAction::SetSidebarPeek(on) => Self::set_sidebar_peek(on, cx),
+            SidebarAction::SetPanel(on) => crate::side_panel::set(on, cx),
+            SidebarAction::PanelAt { at, .. } => {
+                crate::side_panel::change(cx, |s| s.side_panel_at = at);
+            }
+            SidebarAction::PanelIcons(on) => {
+                crate::side_panel::change(cx, |s| s.side_panel_icons = !on);
+            }
             SidebarAction::Layout(layout) => self.run_layout_action(layout, window, cx),
             SidebarAction::HideHomePart(part) => {
                 crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {

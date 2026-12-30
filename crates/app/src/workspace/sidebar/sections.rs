@@ -329,6 +329,7 @@ impl Workspace {
             t!("sidebar.follow_folder"),
             SidebarAction::ToggleFollow(follow),
         ));
+        items.extend(Workspace::panel_rows(cx));
         items
     }
 

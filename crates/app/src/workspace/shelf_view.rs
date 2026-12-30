@@ -195,6 +195,13 @@ impl Workspace {
     /// Shows or hides the card. Opening rechecks which items still exist; closing forgets which
     /// were selected, since a copy would then act on what isn't seen.
     pub(super) fn toggle_shelf(&mut self, cx: &mut Context<Self>) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| {
+                crate::side_panel::show_own(cx);
+                ws.show_shelf(&super::ShowShelf, window, cx);
+            });
+            return;
+        }
         let open = self.sidebar.update(cx, |s, cx| {
             s.shelf_open = !s.shelf_open;
             s.shelf_cue.fire();
@@ -211,6 +218,13 @@ impl Workspace {
     /// The Shelf's button in the collapsed sidebar: its items need the full one's width, which
     /// opens over the content with them.
     pub(super) fn show_shelf_over(&mut self, cx: &mut Context<Self>) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| {
+                crate::side_panel::show_own(cx);
+                ws.show_shelf(&super::ShowShelf, window, cx);
+            });
+            return;
+        }
         if !self.sidebar.read(cx).shelf_open {
             self.toggle_shelf(cx);
         }

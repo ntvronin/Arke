@@ -1982,6 +1982,10 @@ fn bar_divider() -> Div {
 impl Workspace {
     /// Opens the layout editor (see the module docs), the keyboard on its first item.
     pub(super) fn open_layout_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| ws.open_layout_editor(window, cx));
+            return;
+        }
         if self.edit.is_some() {
             return;
         }

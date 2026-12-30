@@ -65,6 +65,7 @@ mod reg_watch;
 pub mod registry;
 pub mod run_command;
 pub mod share;
+pub mod side_panel;
 pub mod shell_drop;
 pub mod shell_new;
 pub mod shell_notify;

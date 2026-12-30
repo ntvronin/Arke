@@ -429,6 +429,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.panel {
+            let name = name.to_owned();
+            self.hand_on(true, cx, move |ws, window, cx| ws.open_saved_workspace(&name, window, cx));
+            return;
+        }
         let saved: Option<SavedWorkspace> = WorkspaceStore::global(cx)
             .read(cx)
             .workspaces()
@@ -453,6 +458,10 @@ impl Workspace {
 
     /// Opens the kept tabs that are in no workspace: they are this window's again, no longer kept.
     pub(crate) fn open_unsaved_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| ws.open_unsaved_tabs(window, cx));
+            return;
+        }
         let kept = WorkspaceStore::global(cx)
             .update(cx, |store, cx| store.update(Workspaces::take_unsaved, cx));
         if let Some(kept) = kept {

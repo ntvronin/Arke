@@ -506,6 +506,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| ws.open_page_in_background(kind, activate, window, cx));
+            return;
+        }
         if activate {
             match kind {
                 PageKind::Home => self.open_home_fresh(true, true, window, cx),

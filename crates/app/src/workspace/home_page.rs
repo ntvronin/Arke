@@ -236,6 +236,10 @@ impl Workspace {
 
     /// Switches to the tab that already has it open, otherwise opens it in a new or the current tab.
     pub(super) fn open_home(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel {
+            self.hand_on(true, cx, move |ws, window, cx| ws.open_home(new_tab, window, cx));
+            return;
+        }
         self.open_home_as(new_tab, new_tab, window, cx);
     }
 

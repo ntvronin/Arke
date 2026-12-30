@@ -231,6 +231,15 @@ pub(super) enum SidebarAction {
     RestoreAllRecycled,
     /// The collapsed sidebar opens over the content on hover (#122).
     SetSidebarPeek(bool),
+    /// The sidebar in a window of its own (`side_panel.rs`), or back in the windows.
+    SetPanel(bool),
+    /// Which edge that window is at; `now`: it is there, so the row is checked.
+    PanelAt {
+        at: crate::settings::PanelAt,
+        now: bool,
+    },
+    /// "Icons only" in that window, checked while it is (`true`).
+    PanelIcons(bool),
     /// "Expand to open folder" in the menu of the sidebar's empty space, checked while the tree
     /// follows the current folder (`true`): picked, it is turned off or on (#416).
     ToggleFollow(bool),
@@ -1429,6 +1438,9 @@ pub(crate) fn reload_places_everywhere(cx: &mut App) {
         if let Some(workspace) = window.downcast::<Workspace>() {
             let _ = workspace.update(cx, |ws, _, cx| targets.extend(ws.places_targets(cx)));
         }
+    }
+    if let Some(ws) = crate::side_panel::workspace(cx) {
+        targets.extend(ws.read(cx).places_targets(cx));
     }
     crate::explorer::reload_places_of(targets);
 }
