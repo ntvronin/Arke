@@ -1239,6 +1239,8 @@ impl PlatformWindow for WindowsWindow {
                 set_window_composition_attribute(hwnd, None, 2);
             }
             WindowBackgroundAppearance::Blurred => {
+                // Arke: DWMSBT_NONE. A material set before would stay under the blur.
+                dwm_set_window_composition_attribute(hwnd, 1);
                 set_window_composition_attribute(hwnd, Some((0, 0, 0, 0)), 4);
             }
             WindowBackgroundAppearance::MicaBackdrop => {

@@ -36,6 +36,8 @@ impl Workspace {
         );
         this.panel = true;
         side_panel::fit_least(window);
+        // Made as any window is, it asked for the material of those.
+        window.set_background_appearance(side_panel::background());
         this
     }
 
